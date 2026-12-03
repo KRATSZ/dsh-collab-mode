@@ -34,13 +34,13 @@
 用包名（已经发布到插件源之后）：
 
 ```
-dsh plugin add dsh-collab-mode
+# 还没上 npm，先用下面那条链接装
 ```
 
 用压缩包（拿到的是 `.tgz` 文件或下载链接时）：
 
 ```
-dsh plugin add https://example.com/dsh-collab-mode-0.1.0.tgz
+dsh plugin add https://github.com/KRATSZ/dsh-collab-mode/releases/download/v0.1.0/dsh-collab-mode-0.1.0.tgz
 ```
 
 装完重启 DSH。
