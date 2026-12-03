@@ -1,0 +1,120 @@
+# dsh-collab-mode 的 bundle patch。
+#
+# 它作为 profile 的一个 bundle 层生效：位置在官方层（dsh-base / dsh-web-app）之后、
+# 用户自己的 cordis.patch.yml 之前。装了这个包，菜单里就多一个「协作模式」。
+#
+# 这个文件只做三件事，多一件都不要加（取舍理由见 docs/WHY.md）：
+#   1) 声明 agent 预设 collab —— 就是菜单里那个「协作模式」；
+#   2) 注册 codex-native 供应商行，让预设里的 subagent 工具能把活派给 Codex；
+#   3) 关掉 @deepseek-ai/dsh-subagent-codex 自带的全局工具行 tool-subagent-codex，
+#      免得它给「所有模式」多加一个 subagent_codex 工具，污染别人的环境。
+#
+# ── 1. 预设本体 ────────────────────────────────────────────────────────────────
+# 单一模式，工具清单固定，不绑定模型（主脑用哪个模型由用户在界面上选）。
+# 派活优先 Codex；Codex 起不来时改派 DSH 原生 subagent（模型钉死 DeepSeek）。
+# 工具清单、maxDepth、persona 文案照抄自一份已经在本机跑通的配置，别在这里加东西。
+- insert:
+    - id: preset-collab
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: collab
+        name: 协作模式
+        description: 任选模型当主脑——读文件看图、联网查资料；写代码和跑测试优先派 Codex，Codex 起不来就改派 DeepSeek subagent。
+        order: 2.5
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |-
+                用中文。派活一律先用 subagent（Codex）：把任务写成完全自包含的一段话——仓库路径、要改哪些文件、验收命令、失败时要回传什么；它看不到这段对话，写得含糊它就会做错。只有 subagent 报错或起不来，或者需要反复追问同一个执行者，才改用 subagent_fallback。能直接做的小改直接 edit，不必派人。读工作区以外的文件给绝对路径，跨目录只读，写入只落在目标目录。查看机器状态、连服务器、跑一次性命令直接用 bash。只有需要多轮推进的活才用 create_goal 建目标并写清达标条件。
+              complete: true
+              includeRuntimeContext: false
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: delegation
+            name: cordis:group
+            group: true
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+                config:
+                  interrupt: false
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: codex-native
+                  toolName: subagent
+                  maxDepth: provider-managed
+              - id: tool-subagent-dsh
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent_fallback
+                  agentOptions:
+                    provider: deepseek-official
+                    model: deepseek-flash
+          - id: goal-tools
+            name: cordis:group
+            group: true
+            config:
+              - id: tool-goal
+                name: '@deepseek-ai/dsh-tool-goal'
+                config:
+                  blockedAfterConsecutiveRounds: 3
+              - id: command-goal
+                name: '@deepseek-ai/dsh-command-goal'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+# ── 2. Codex 供应商行 ─────────────────────────────────────────────────────────
+# name 必须是「包内的相对路径」，不能写包名：把 @deepseek-ai/dsh-subagent-codex
+# 直接写在 name 上，会被 DSH 按「官方 bundle 未安装」判成 disabled。
+# ./ 开头的相对路径由 DSH 自己锚定到本 patch 文件所在目录（见 dsh-app-boot 的
+# anchorInsertedPluginNames），所以装到任何目录都能找到同包里的 codex-provider.mjs，
+# 也不需要写死任何 /Users/... 绝对路径。
+# env（CODEX_HOME / 代理）刻意不写：那是作者本机的路径与端口，换台机器就是死值；
+# Codex 默认读 ~/.codex 与当前进程环境，需要时由用户在自己的 patch 里补。
+- insert:
+    - id: codex-native
+      name: ./codex-provider.mjs
+      config:
+        providerName: codex-native
+        model: gpt-6.2-sol
+        permissionMode: dangerously-bypass-approvals-and-sandbox
+
+# ── 3. 关掉 codex bundle 自带的全局工具行 ────────────────────────────────────
+# @deepseek-ai/dsh-subagent-codex 同时也是个 bundle：它一旦作为 bundle 层被激活，
+# 会往全局插一行 tool-subagent-codex（subagent_codex 工具），对所有模式可见。
+# 本包只要「本预设里的 subagent 走 Codex」，不要全局多一个工具，所以覆盖成 disabled。
+# 该行不存在时（codex 只是本包的普通依赖、没被当作 bundle 激活），DSH 只记一条
+# 「entry not found」警告并跳过，不影响启动。
+- id: tool-subagent-codex
+  disabled: true

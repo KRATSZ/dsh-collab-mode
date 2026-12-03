@@ -1,0 +1,40 @@
+{
+  "name": "dsh-collab-mode",
+  "version": "0.1.0",
+  "description": "DSH 的「协作模式」：不绑定模型，写代码和跑测试优先派 Codex；没装 Codex 也能用，活会落到 DeepSeek subagent。",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20",
+    "dsh": ">=0.2.2-rc.1 <0.3.0"
+  },
+  "files": [
+    "cordis.patch.yml",
+    "codex-provider.mjs",
+    "README.md",
+    "docs/WHY.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "dependencies": {},
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "bundle",
+    "agent-preset",
+    "mode",
+    "codex",
+    "collab"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/dsh-subagent-codex": "^0.2.2-rc.3"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-subagent-codex": {
+      "optional": true
+    }
+  }
+}
