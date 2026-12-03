@@ -22,8 +22,10 @@
 - **想要「优先派给 Codex」**：再装一个官方包，重启 DSH：
 
   ```
-  dsh plugin add @deepseek-ai/dsh-subagent-codex
+  dsh plugin add @deepseek-ai/dsh-subagent-codex@0.2.2-rc.5
   ```
+
+  **版本号不能省。** 这个包在 npm 上的 `latest` 标签还停在旧的 `0.0.1-rc.1`（另一套目录结构），裸装会拿到不兼容的版本，装上去通道照样不起来。
 
   这个包只负责「把活交给本机 Codex」，它自己不做登录。装完请在 Codex 客户端里登录一次；没登录时那一路会失败，活按设计自动落到 DeepSeek，不会报错中断。
 

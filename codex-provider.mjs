@@ -23,6 +23,10 @@ export const inject = ['subagents', 'subprocess']
 // 原包的模块名与默认供应商名。
 const PACKAGE = '@deepseek-ai/dsh-subagent-codex'
 const DEFAULT_PROVIDER = 'codex'
+// 官方 Config 的默认值，包装层不导出 Config 时必须自己补。
+const DEFAULT_DISPOSE_GRACE_MS = 3000
+// registry 的 latest 标签停在旧的 0.0.1-rc.1（另一套结构），提示里必须给确切版本。
+const RECOMMENDED_VERSION = '0.2.2-rc.5'
 
 let loaded
 
@@ -42,13 +46,28 @@ export async function apply(ctx, config) {
     // 「只有 DeepSeek 可派」。
     ctx.logger?.info?.(
       `dsh-collab-mode: 没有找到 ${PACKAGE}，派活将只走 subagent_fallback（DeepSeek）。`
-        + `想启用 Codex，请安装该包后重启：${error?.message ?? error}`,
+        + `想启用 Codex，请安装 ${PACKAGE}@${RECOMMENDED_VERSION} 后重启。`
+        + `（npm 的 latest 标签仍指向旧的 0.0.1-rc.1，装它不兼容。）`
+        + `底层原因：${error?.message ?? error}`,
     )
     return
   }
 
-  implementation.apply(ctx, config)
+  // 官方实现的 Config 带默认值（disposeGraceMs 3000 等），但这个包装层不再导出
+  // Config（它要等依赖加载后才知道），于是那些默认值不会自动填。缺了
+  // disposeGraceMs，官方 apply 会直接抛错、供应商注册不上——装了 Codex 的人反而
+  // 用不了。这里显式补齐，并允许调用方覆盖。
+  try {
+    implementation.apply(ctx, { disposeGraceMs: DEFAULT_DISPOSE_GRACE_MS, ...config })
+  } catch (error) {
+    ctx.logger?.warn?.(
+      `dsh-collab-mode: Codex 供应商注册失败，派活将只走 subagent_fallback：${error?.message ?? error}`,
+    )
+    return
+  }
 
+  // maxDepth: provider-managed 时 dsh-tool-subagent 并不检查这项能力，补它属于
+  // 保险：将来若有人把 maxDepth 改成数字，这条能让工具照常挂载。
   try {
     const providerName = config?.providerName || DEFAULT_PROVIDER
     const provider = ctx.subagents?.getProvider?.(providerName)
