@@ -58,7 +58,7 @@ export async function apply(ctx, config) {
   // disposeGraceMs，官方 apply 会直接抛错、供应商注册不上——装了 Codex 的人反而
   // 用不了。这里显式补齐，并允许调用方覆盖。
   try {
-    implementation.apply(ctx, { disposeGraceMs: DEFAULT_DISPOSE_GRACE_MS, ...config })
+    await implementation.apply(ctx, { disposeGraceMs: DEFAULT_DISPOSE_GRACE_MS, ...config })
   } catch (error) {
     ctx.logger?.warn?.(
       `dsh-collab-mode: Codex 供应商注册失败，派活将只走 subagent_fallback：${error?.message ?? error}`,
