@@ -76,3 +76,13 @@
 新增工具的唯一理由应该是：**没有它，主脑的某件既定工作做不了**。
 「也许有人会想用它」不是理由——那种东西属于用户自己的 profile patch，
 不属于一个要被装到别人机器上的包。
+
+## 为什么 Codex 是「可选依赖」而不是依赖
+
+把 `@deepseek-ai/dsh-subagent-codex` 写进 `dependencies` 的代价是：每个只想试试这个模式的人，都得先等几百兆的内核二进制下完。而大多数人想要的只是「一个干净、会派活的模式」。
+
+所以取舍是这样的：
+
+- 包本身 20KB，装完立刻可用，派活落到 DeepSeek；
+- 想要 Codex 的人自己加装一个包，并在自己的 Codex 客户端里登录一次；
+- 拿不到 Codex 时，通道供应商不注册、`subagent` 工具不出现、模型只剩 `subagent_fallback`。**整个过程不许有报错**——降级要安静，这是包的硬要求，`codex-provider.mjs` 里那条 `catch → logger.info → return` 就是为它写的。
