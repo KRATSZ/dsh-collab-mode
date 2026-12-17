@@ -1,6 +1,6 @@
 {
   "name": "dsh-collab-mode",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "DSH 的「协作模式」：不绑定模型，写代码和跑测试优先派 Codex；没装 Codex 也能用，活会落到 DeepSeek subagent。",
   "license": "MIT",
   "type": "module",

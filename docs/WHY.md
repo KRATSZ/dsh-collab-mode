@@ -86,3 +86,9 @@
 - 包本身 20KB，装完立刻可用，派活落到 DeepSeek；
 - 想要 Codex 的人自己加装一个包，并在自己的 Codex 客户端里登录一次；
 - 拿不到 Codex 时，通道供应商不注册、`subagent` 工具不出现、模型只剩 `subagent_fallback`。**整个过程不许有报错**——降级要安静，这是包的硬要求，`codex-provider.mjs` 里那条 `catch → logger.info → return` 就是为它写的。
+
+## 为什么把派活规矩写进 `prefix`
+
+Codex 改代码、跑测试要花时间。`wait_agent` 一次等 25–30 分钟，省得短超时反复空等。
+`list_agents` 不列外部 Codex 的名字。派活后只要 `running > 1`，就按它还在跑处理，免得两份活改到同一目录，或活没做完就把目标勾掉。
+自己改出来的编译或测试小错，交给 Codex 当场修好再交差。遇到系统权限弹窗、缺外部依赖或连续两轮修不通，才停下汇报。
