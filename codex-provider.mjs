@@ -25,7 +25,7 @@ const PACKAGE = '@deepseek-ai/dsh-subagent-codex'
 const DEFAULT_PROVIDER = 'codex'
 // 官方 Config 的默认值，包装层不导出 Config 时必须自己补。
 const DEFAULT_DISPOSE_GRACE_MS = 3000
-// registry 的 latest 标签停在旧的 0.0.1-rc.1（另一套结构），提示里必须给确切版本。
+// 提示使用兼容范围内的确切版本，与 README 的安装示例保持一致。
 const RECOMMENDED_VERSION = '0.2.2-rc.5'
 
 let loaded
@@ -47,7 +47,7 @@ export async function apply(ctx, config) {
     ctx.logger?.info?.(
       `dsh-collab-mode: 没有找到 ${PACKAGE}，派活将只走 subagent_fallback（DeepSeek）。`
         + `想启用 Codex，请安装 ${PACKAGE}@${RECOMMENDED_VERSION} 后重启。`
-        + `（npm 的 latest 标签仍指向旧的 0.0.1-rc.1，装它不兼容。）`
+        + `（兼容范围：>=0.2.2-rc.3 <0.4.0。）`
         + `底层原因：${error?.message ?? error}`,
     )
     return

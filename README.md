@@ -11,7 +11,7 @@
 
 ## 装之前确认
 
-- 本机的 DSH 是 **0.2.2 系列**（更老的没有这个模式要用的字段，新的 0.3 还没测过）。
+- 协作模式 **0.1.2** 支持 **DSH 0.2.2 和 0.3.x**（已在 0.3.0-rc.4 实测）。
 - **Codex 是可选的**，不装也能用。见下一节。
 
 ## 想派活给 Codex？多装一个包
@@ -25,22 +25,17 @@
   dsh plugin add @deepseek-ai/dsh-subagent-codex@0.2.2-rc.5
   ```
 
-  **版本号不能省。** 这个包在 npm 上的 `latest` 标签还停在旧的 `0.0.1-rc.1`（另一套目录结构），裸装会拿到不兼容的版本，装上去通道照样不起来。
+  示例固定了版本。可选依赖 `@deepseek-ai/dsh-subagent-codex` 的版本范围为 `>=0.2.2-rc.3 <0.4.0`。
 
   这个包只负责「把活交给本机 Codex」，它自己不做登录。装完请在 Codex 客户端里登录一次；没登录时那一路会失败，活按设计自动落到 DeepSeek，不会报错中断。
 
 ## 怎么装
 
-用包名（已经发布到插件源之后）：
+在本仓库的 0.1.2 源码目录中打包并安装：
 
 ```
-# 还没上 npm，先用下面那条链接装
-```
-
-用压缩包（拿到的是 `.tgz` 文件或下载链接时）：
-
-```
-dsh plugin add https://github.com/KRATSZ/dsh-collab-mode/releases/download/v0.1.1/dsh-collab-mode-0.1.1.tgz
+npm pack
+dsh plugin add ./dsh-collab-mode-0.1.2.tgz
 ```
 
 装完重启 DSH。
@@ -61,7 +56,7 @@ dsh plugin remove dsh-collab-mode
 
 ## 已知限制
 
-- 需要 **DSH 0.2.2 系列**。0.3 之后的字段可能改名，届时这个包要跟着发一版。
+- DSH 的版本范围为 `>=0.2.2-rc.1 <0.4.0`。
 - 这个包靠 DSH 的几个配置字段名在工作（`dsh.bundle.patch`、预设里的 `plugins` 列表）。官方哪天改字段名，装上去会**直接不生效**（菜单里看不到协作模式），不是你的操作问题——等新版本。
 - Codex 的模型名写在包里（`gpt-6.2-sol`）。你的 Codex 账号里没有这个模型时，Codex 那一路会报错，然后按设计自动落到 DeepSeek；想换成自己的模型名，改包里的 `cordis.patch.yml` 那一行。
 - 包里**没有**替你写好代理地址和 Codex 登录目录（`CODEX_HOME`）。不同人的机器上这两个值不一样，写死等于装完就不能用。Codex 默认读本机的 `~/.codex` 和当前进程的环境变量；需要代理时，在自己的 profile 配置里补 `HTTPS_PROXY`。
