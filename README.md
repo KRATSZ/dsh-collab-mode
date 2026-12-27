@@ -1,37 +1,47 @@
-# 协作模式 · DeepSeek Harness 0.4
+# DeepSeek Harness 协作模式
 
-**小事直接做，大事交给执行者，主助手负责验收。** 主模型由你选。安装包只增加一个预设，无运行时依赖。
+**小事直接做，编程交给 Codex，主助手负责验收。** 主模型由你选。需要追问或 Codex 不可用时，可让 DeepSeek Flash 接手，需配置 DeepSeek 官方 API 密钥。
 
-| 你要做的事 | 谁来做 |
-| --- | --- |
-| 查资料、改一两行、跑一条命令 | 主助手直接做 |
-| 实现功能、修错误、写测试 | 优先交给已启用的官方 Codex，自己选方法、修小错、复测 |
-| 没有 Codex、明确启动失败，或要反复讨论 | 主助手可交给 DeepSeek Flash，后续可追加消息 |
-| 运行中断、等待超时 | 先查原任务和改动。确认停止后只接手剩余工作，避免两人改同一批文件 |
+当前版本 **0.2.0-rc.1**，适配 DSH 0.4。仍在用 DSH 0.3 请保留 [协作模式 0.1.2](https://github.com/KRATSZ/dsh-collab-mode/tree/3a7a3e891d24564f8d34c5221d4d518a1db457a1)。
 
-这是 **0.2.0-rc.1 候选版**，面向 DSH 0.4，从 [0.4.0-rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.1) 开始。仍用 DSH 0.3 的用户请保留 [协作模式 0.1.2](https://github.com/KRATSZ/dsh-collab-mode/tree/3a7a3e891d24564f8d34c5221d4d518a1db457a1)。
+## 安装方式二选一
 
-## 安装
+准备好 Git、npm 和 DSH 命令行。先下载仓库，检查 DSH 版本。
 
-桌面版先打开一次应用完成初始化，再完全退出。使用桌面应用提供的 dsh 命令，在仓库根目录执行以下两步。Web 版将 desktop 换成 web。
+```sh
+git clone https://github.com/KRATSZ/dsh-collab-mode.git
+cd dsh-collab-mode
+dsh --version
+```
+
+### 用 GPT-6.3 Astra 写代码
+
+脚本仅支持 **DSH 0.4.0-rc.1**，已在 macOS 实测。先登录支持 `gpt-6.3-astra` 的 Codex 账号。首次运行两行，以后只运行第二行。
+
+```sh
+sh scripts/setup-astra63.sh
+dsh --profile collab-astra63
+```
+
+脚本新建独立 Web 配置，默认进入协作模式。**6.3 用于 Codex 子助手**，主模型仍可选 DeepSeek。脚本只在新配置里将官方插件自带的 Codex 升至 `0.180.0`，启用工作区写入。[配置细节与排错](https://github.com/KRATSZ/dsh-collab-mode/blob/main/docs/ASTRA63.md)
+
+### 装到现有桌面版或 Web 版
+
+桌面版先启动一次再完全退出，使用桌面应用提供的 `dsh` 命令。Web 版将下方的 `desktop` 换成 `web`。
 
 ```sh
 npm pack
 dsh plugin --profile desktop add -w ./dsh-collab-mode-0.2.0-rc.1.tgz
 ```
 
-重启 DSH，新建会话，在模式菜单选择「协作模式」。如果提示 desktop 由 Electron 独占管理，请切换到桌面应用安装的 dsh 命令。独立 npm CLI 只能用于这里的 Web 版安装。
+重启 DSH，新建会话，选择「协作模式」。要用 Codex，请在插件页启用官方「Codex 子智能体」。旧版 `codex-native` 设置不会自动迁移。
 
-- **只用 DeepSeek**　配置好 DeepSeek 官方 API，供备用助手使用。主模型仍可选别的模型。
-- **优先交给 Codex**　在同一配置的插件页启用官方「Codex 子智能体」，并确认本机 Codex 能正常使用。模型和权限由官方插件及本机设置决定。本包不下载 Codex，不关闭沙箱。
-- **从 0.1.x 升级**　原来的 `codex-native` 覆盖不会自动迁移。只装过旧包或本地链接的用户，需另行启用与 DSH 同版本的官方插件。需要自定义模型或权限时，按[官方配置说明](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-rc.1/packages/subagent/subagent-codex/README.zh.md)配置 `subagent-codex`。官方插件可能同时在其他模式提供工具，协作模式不会替你全局关闭它。
+## 试一下
 
-## 怎么确认
+在临时项目里发给主助手这句话。
 
-新建一个临时项目，试试「给这个函数补一个边界测试，自己修好并告诉我测试结果」。启用 Codex 时看是否调用 `subagent_codex`。关闭它后另开会话，检查是否改用 `subagent_fallback`。
+> 只让 Codex 新建 result.txt，写入 READY。你读回文件验收，失败就报告，别改派。
 
-派活、改派和防重派由提示词引导。请核对实际改动与测试结果。收到启动回执只代表已接单。未登录、配额不足等错误也可能在接单后才出现。用户取消或权限被拒时应停止。
+看到 `subagent_codex` 完成通知后，打开 `result.txt` 确认内容。等待超时时先查进度，避免重复派活。
 
-卸载用 `dsh plugin --profile desktop remove -w dsh-collab-mode`。这不会卸载独立的官方 Codex 插件。
-
-[设计取舍与测试范围](docs/WHY.md)
+卸载普通版用 `dsh plugin --profile desktop remove -w dsh-collab-mode`，官方 Codex 插件会保留。[设计与测试](docs/WHY.md)
