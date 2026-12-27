@@ -1,62 +1,37 @@
-# 协作模式（dsh-collab-mode）
+# 协作模式 · DeepSeek Harness 0.4
 
-## 这是什么
+**小事直接做，大事交给执行者，主助手负责验收。** 主模型由你选。安装包只增加一个预设，无运行时依赖。
 
-装完 DSH 的「模式」菜单里会多一个**协作模式**。
+| 你要做的事 | 谁来做 |
+| --- | --- |
+| 查资料、改一两行、跑一条命令 | 主助手直接做 |
+| 实现功能、修错误、写测试 | 优先交给已启用的官方 Codex，自己选方法、修小错、复测 |
+| 没有 Codex、明确启动失败，或要反复讨论 | 主助手可交给 DeepSeek Flash，后续可追加消息 |
+| 运行中断、等待超时 | 先查原任务和改动。确认停止后只接手剩余工作，避免两人改同一批文件 |
 
-它跟别的协作模式最大的差别是两句话：
+这是 **0.2.0-rc.1 候选版**，面向 DSH 0.4，从 [0.4.0-rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.1) 开始。仍用 DSH 0.3 的用户请保留 [协作模式 0.1.2](https://github.com/KRATSZ/dsh-collab-mode/tree/3a7a3e891d24564f8d34c5221d4d518a1db457a1)。
 
-1. **不绑定模型**——主脑用哪个模型，你自己在界面上选，这个模式不管。
-2. **派活优先给 Codex，没有 Codex 也能用**——写代码、跑测试这类活儿默认交给 Codex 子代理；Codex 起不来（没装、没登录、报错），同一件事会自动改派给 DeepSeek 的子代理，不用你手动切换。
+## 安装
 
-## 装之前确认
+桌面版先打开一次应用完成初始化，再完全退出。使用桌面应用提供的 dsh 命令，在仓库根目录执行以下两步。Web 版将 desktop 换成 web。
 
-- 协作模式 **0.1.2** 支持 **DSH 0.2.2 和 0.3.x**（已在 0.3.0-rc.4 实测）。
-- **Codex 是可选的**，不装也能用。见下一节。
-
-## 想派活给 Codex？多装一个包
-
-本包只有 20KB，**不包含** Codex 那一套（它的内核二进制几百兆，塞进来对大多数人没意义）。所以：
-
-- **只装本包**：模式照常能用。派活全部落到 DeepSeek 子代理（`subagent_fallback`），工具、提示词一个不缺。
-- **想要「优先派给 Codex」**：再装一个官方包，重启 DSH：
-
-  ```
-  dsh plugin add @deepseek-ai/dsh-subagent-codex@0.2.2-rc.5
-  ```
-
-  示例固定了版本。可选依赖 `@deepseek-ai/dsh-subagent-codex` 的版本范围为 `>=0.2.2-rc.3 <0.4.0`。
-
-  这个包只负责「把活交给本机 Codex」，它自己不做登录。装完请在 Codex 客户端里登录一次；没登录时那一路会失败，活按设计自动落到 DeepSeek，不会报错中断。
-
-## 怎么装
-
-在本仓库的 0.1.2 源码目录中打包并安装：
-
-```
+```sh
 npm pack
-dsh plugin add ./dsh-collab-mode-0.1.2.tgz
+dsh plugin --profile desktop add -w ./dsh-collab-mode-0.2.0-rc.1.tgz
 ```
 
-装完重启 DSH。
+重启 DSH，新建会话，在模式菜单选择「协作模式」。如果提示 desktop 由 Electron 独占管理，请切换到桌面应用安装的 dsh 命令。独立 npm CLI 只能用于这里的 Web 版安装。
 
-## 装完你会看到什么
+- **只用 DeepSeek**　配置好 DeepSeek 官方 API，供备用助手使用。主模型仍可选别的模型。
+- **优先交给 Codex**　在同一配置的插件页启用官方「Codex 子智能体」，并确认本机 Codex 能正常使用。模型和权限由官方插件及本机设置决定。本包不下载 Codex，不关闭沙箱。
+- **从 0.1.x 升级**　原来的 `codex-native` 覆盖不会自动迁移。只装过旧包或本地链接的用户，需另行启用与 DSH 同版本的官方插件。需要自定义模型或权限时，按[官方配置说明](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-rc.1/packages/subagent/subagent-codex/README.zh.md)配置 `subagent-codex`。官方插件可能同时在其他模式提供工具，协作模式不会替你全局关闭它。
 
-- 新建会话时，模式菜单里多一项**协作模式**。
-- 这个模式里的工具就那十来样：读文件 / 看图、找文件、跑命令、联网查资料（搜索和抓网页）、加载技能、向你提问、派活给子代理（Codex 一档、DeepSeek 一档）、定目标和压缩对话。
-- 没有终端模拟器、没有计划模式、没有工作流、没有 3D / MCP 那一堆。为什么故意不放，写在 [docs/WHY.md](docs/WHY.md)。
+## 怎么确认
 
-## 怎么卸
+新建一个临时项目，试试「给这个函数补一个边界测试，自己修好并告诉我测试结果」。启用 Codex 时看是否调用 `subagent_codex`。关闭它后另开会话，检查是否改用 `subagent_fallback`。
 
-```
-dsh plugin remove dsh-collab-mode
-```
+派活、改派和防重派由提示词引导。请核对实际改动与测试结果。收到启动回执只代表已接单。未登录、配额不足等错误也可能在接单后才出现。用户取消或权限被拒时应停止。
 
-卸完重启 DSH，菜单里那一项就没了。原来用这个模式开的老会话会退回标准模式。
+卸载用 `dsh plugin --profile desktop remove -w dsh-collab-mode`。这不会卸载独立的官方 Codex 插件。
 
-## 已知限制
-
-- DSH 的版本范围为 `>=0.2.2-rc.1 <0.4.0`。
-- 这个包靠 DSH 的几个配置字段名在工作（`dsh.bundle.patch`、预设里的 `plugins` 列表）。官方哪天改字段名，装上去会**直接不生效**（菜单里看不到协作模式），不是你的操作问题——等新版本。
-- Codex 的模型名写在包里（`gpt-6.2-sol`）。你的 Codex 账号里没有这个模型时，Codex 那一路会报错，然后按设计自动落到 DeepSeek；想换成自己的模型名，改包里的 `cordis.patch.yml` 那一行。
-- 包里**没有**替你写好代理地址和 Codex 登录目录（`CODEX_HOME`）。不同人的机器上这两个值不一样，写死等于装完就不能用。Codex 默认读本机的 `~/.codex` 和当前进程的环境变量；需要代理时，在自己的 profile 配置里补 `HTTPS_PROXY`。
+[设计取舍与测试范围](docs/WHY.md)
