@@ -14,10 +14,6 @@ if [ "$version" != '0.4.0-rc.1' ]; then
 fi
 profile=collab-astra63
 dir="$DSH_HOME/profiles/$profile"
-if [ -e "$dir" ] || [ -L "$dir" ]; then
-  echo "保留已有配置 ${dir}。若已装好，请用 dsh --profile $profile 启动。" >&2
-  exit 1
-fi
 
 # Archive an incomplete profile so another run can start cleanly.
 save_failed_profile() {
@@ -30,6 +26,16 @@ save_failed_profile() {
   done
   mv "$dir" "$failed" && echo "安装失败，已保留未完成配置 ${failed}。" >&2
 }
+# Claim the profile atomically. Only its creator may archive it on failure.
+mkdir -p "$DSH_HOME/profiles"
+if ! mkdir "$dir" 2>/dev/null; then
+  if [ -e "$dir" ] || [ -L "$dir" ]; then
+    echo "保留已有配置 ${dir}。若已装好，请用 dsh --profile $profile 启动。" >&2
+  else
+    echo "无法创建配置目录 ${dir}。" >&2
+  fi
+  exit 1
+fi
 trap save_failed_profile EXIT
 
 dsh --profile "$profile" --from-default-profile web --dump-config >/dev/null

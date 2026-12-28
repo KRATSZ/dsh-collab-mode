@@ -74,7 +74,7 @@ if (process.env.DSH_TEST_ASTRA63 === '1') {
   })
 }
 
-test('preserves failed setups and allows a successful retry', t => {
+test('preserves failed setups, allows retry and excludes a second installer', t => {
   const home = mkdtempSync(join(tmpdir(), 'collab retry-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   const dir = join(home, 'profiles/collab-astra63')
@@ -87,7 +87,13 @@ test('preserves failed setups and allows a successful retry', t => {
 set -eu
 case "$1" in
   --version) echo 0.4.0-rc.1 ;;
-  --profile) mkdir -p "$DSH_HOME/profiles/$2" ;;
+  --profile)
+    # A second installer must be refused even before DSH writes its first file.
+    if [ "$FAIL" = 0 ] && [ "\${3:-}" = --from-default-profile ]; then
+      if FAIL=1 sh scripts/setup-astra63.sh 2>"$DSH_HOME/second.log"; then exit 43; fi
+      grep -q '保留已有配置' "$DSH_HOME/second.log" || exit 44
+    fi
+    mkdir -p "$DSH_HOME/profiles/$2" ;;
   plugin)
     [ "$FAIL" = 0 ] || exit 42
     bin="$DSH_HOME/profiles/$3/node_modules/.bin"
