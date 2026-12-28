@@ -1,8 +1,17 @@
+import { accessFor } from './permissions.mjs'
 import { Commander, model } from './commander.mjs'
 import { dispatch, safeError } from './team.mjs'
 
 export const name = 'neon-commander'
-export const inject = ['agentPresets', 'agents', 'workingDirectory', 'subagents', 'llm']
+export const inject = [
+  'agentPresets',
+  'agents',
+  'workingDirectory',
+  'subagents',
+  'llm',
+  'permissionPresets',
+  'approval',
+]
 const preset = 'collab-neon'
 const route = 'antigravity-acp'
 
@@ -63,12 +72,13 @@ export function apply(ctx) {
       if (unsupported || !text?.trim()) throw Error('请直接输入文字任务，暂不支持附件')
       const cwd = await ctx.workingDirectory.ensure(agent, signal)
       let client = live.get(agent)
-      if (!client || client.closed || client.cwd !== cwd) {
+      if (!client || client.closed || client.cwd !== cwd || !client.access.current()) {
         client?.close()
         client = new Commander(
           cwd,
           (worker, task, abort) => dispatch(ctx, agent, worker, task, abort),
           agent.id,
+          accessFor(ctx, agent),
         )
         live.set(agent, client)
       }
@@ -105,6 +115,12 @@ export function apply(ctx) {
       }
     } else yield { type: 'finish', reason: { kind: 'stop' } }
   }
+  ctx.on('session/event', (session, event) => {
+    if (!['sandbox/mode', 'approval/policy', 'permission/preset'].includes(event.type)) return
+    for (const [agent, client] of live) {
+      if (agent.session === session) client.close(Error('访问模式已改变，请重新发送任务'))
+    }
+  })
   ctx.on('agent/disposed', ({ agent }) => {
     ready.delete(agent.id)
     live.get(agent)?.close()

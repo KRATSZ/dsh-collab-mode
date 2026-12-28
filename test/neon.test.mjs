@@ -1,10 +1,11 @@
+import { accessFor } from '../neon/permissions.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { allowedTool, Commander } from '../neon/commander.mjs'
 import { apply } from '../neon/index.mjs'
 import { serveTeam, dispatch } from '../neon/team.mjs'
 
-test('only accept the two dedicated MCP permission requests, never a shell or unrelated tool', () => {
+test('identify dedicated team tools separately from native commands and unrelated MCP', () => {
   const t = {
     kind: 'execute',
     name: 'call_mcp_tool',
@@ -154,4 +155,87 @@ test('the Neon bundle installs alongside collab and can be removed independently
   assert.match(combined, /^    name: 协作模式 · Neon 会员版$/m)
   dsh('plugin', '--profile', 'web', 'remove', '-w', 'dsh-neon-commander')
   assert.equal(dump(), original)
+})
+
+function permissionsFixture(initial, decision) {
+  const session = {}
+  const state = { mode: initial, requests: [] }
+  const ctx = {
+    permissionPresets: {
+      current(s) {
+        assert.equal(s, session)
+        return state.mode
+      },
+      resolve(name) {
+        return { sandbox: name, approval: name === 'danger-full-access' ? 'never' : 'ask' }
+      },
+    },
+    approval: {
+      request: async (spec) => {
+        state.requests.push(spec)
+        return decision
+      },
+    },
+  }
+  const access = accessFor(ctx, { session })
+  const client = new Commander('/tmp', () => {}, 'permissions-test', access)
+  client.id = 'example-session'
+  client.turn = {
+    signal: client.stop.signal,
+    send: (text) => {
+      state.notice = text
+    },
+  }
+  client.write = ({ result }) => {
+    state.reply = result.outcome
+  }
+  state.request = async (tool, options = {}) => {
+    await client.permission(1, {
+      sessionId: client.id,
+      toolCall: tool,
+      options: [
+        { kind: 'allow_always', optionId: 'forever' },
+        { kind: 'allow_once', optionId: 'one' },
+      ],
+      ...options,
+    })
+    return state.reply
+  }
+  return state
+}
+
+const command = { kind: 'execute', name: 'run_command', args: { CommandLine: 'wc -c method.txt' } }
+test('full access grants native commands and file edits once, not unrelated MCP servers', async () => {
+  const s = permissionsFixture('danger-full-access', 'rejected')
+  for (const tool of [command, { kind: 'edit', name: 'write_to_file' }])
+    assert.deepEqual(await s.request(tool), { outcome: 'selected', optionId: 'one' })
+  assert.equal(s.requests.length, 0)
+  assert.equal(
+    (await s.request({ kind: 'execute', name: 'call_mcp_tool', args: { ServerName: 'external' } })).outcome,
+    'cancelled',
+  )
+  assert.equal(s.requests.length, 1)
+})
+
+test('restricted modes ask DSH, respect rejection, and do not suppress later approvals', async () => {
+  const s = permissionsFixture('workspace-write', 'allowed-once')
+  assert.equal((await s.request(command)).optionId, 'one')
+  assert.match(s.requests[0].reason, /wc -c method.txt/)
+  const r = permissionsFixture('read-only', 'rejected')
+  assert.equal((await r.request(command)).outcome, 'cancelled')
+  assert.match(r.notice, /run_command.*read-only/)
+  assert.equal((await r.request(command)).outcome, 'cancelled')
+  assert.equal(r.requests.length, 2)
+})
+
+test('stale permissions, other session ids and permanent-only requests cannot acquire access', async () => {
+  const s = permissionsFixture('danger-full-access', 'allowed-once')
+  assert.equal((await s.request(command, { sessionId: 'wrong' })).outcome, 'cancelled')
+  assert.equal(
+    (await s.request(command, { options: [{ kind: 'allow_always', optionId: 'forever' }] })).outcome,
+    'cancelled',
+  )
+  s.mode = 'read-only'
+  assert.equal((await s.request(command)).outcome, 'cancelled')
+  assert.equal(s.requests.length, 0)
 })

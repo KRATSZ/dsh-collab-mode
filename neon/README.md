@@ -11,7 +11,7 @@
 ```sh
 cd neon
 npm pack --ignore-scripts
-dsh plugin --profile desktop add -w --ignore-scripts --save-exact "$PWD/dsh-neon-commander-0.1.0.tgz"
+dsh plugin --profile desktop add -w --ignore-scripts --save-exact "$PWD/dsh-neon-commander-0.1.1.tgz"
 ```
 
 保留包文件以供依赖重新安装。桌面应用在下次完全重启后加载新组合。若需移除，只运行 `dsh plugin --profile desktop remove -w dsh-neon-commander`，保留旧协作模式。
@@ -19,6 +19,6 @@ dsh plugin --profile desktop add -w --ignore-scripts --save-exact "$PWD/dsh-neon
 ## 工作方式与限制
 
 - DSH 展示对话。整轮由未修改的 agy ACP 主持，使用 Google 登录额度。只转交当前用户文字，不将模型注册为通用推理端点。没有 Neon 权限时停止。Codex 和 DeepSeek 子助手各自按 DSH 原配置用量计费。
-- 每个会话独立启动仅监听 127.0.0.1 的临时 MCP 服务，仅暴露两种派活工具。只自动允许发给这两个工具的单次授权。指挥官的其他交互授权请求会被拒绝，执行者沿用 DSH 原有权限。只在可信工程里使用。交付任务和回执会发给相应服务。
+- 每个会话独立启动仅监听 127.0.0.1 的临时 MCP 服务，仅暴露两种派活工具。Neon 跟随当前 DSH 会话的访问模式。完全访问时不额外启用 agy 终端沙箱，原生文件操作和命令可直接执行，包括工作区外的文件。工作区模式下保留 agy 终端沙箱，派活之外需要授权的操作交由 DSH 询问。只读模式下派活也需要审批。仅使用单次授权，无响应时不批准。更改访问模式会停止当前指挥官进程，下一轮按新模式恢复。子助手沿用原 DSH 配置。只在可信工程里使用。交付任务和回执会发给相应服务。
 - 只支持文字任务。直接写明项目内路径。每轮最多 8 项不同派活，30 分钟超时。助手结果同步回传，最多取前 24000 个字符。相同助手同轮同文任务合并。新旧模式互不修改，开始对话后换模式请新开会话。
 - 重启后按 DSH 会话与目录绑定恢复同一个 ACP 会话。映射保存在 DSH_HOME/neon-commander，历史由 DSH 和 agy 分别保存。若 Google 端会话已删除，请新开会话。

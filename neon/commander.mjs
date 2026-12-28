@@ -29,7 +29,8 @@ export function allowedTool(tool) {
 export class Commander {
   pending = new Map()
   seq = 0
-  constructor(cwd, delegate, sessionId) {
+  constructor(cwd, delegate, sessionId, access) {
+    this.access = access
     // Keep the ACP conversation reference, never credentials or chat text.
     const home = process.env.DSH_HOME || join(homedir(), '.dsh')
     this.folder = join(home, 'neon-commander')
@@ -68,17 +69,7 @@ export class Commander {
     const { id, result, error, method, params } = msg
     if (method && id !== undefined) {
       if (method === 'session/request_permission') {
-        // Never approve a shell, file write, or unrelated MCP tool on behalf of the user.
-        const tool = params.toolCall
-        const team = this.turn && params.sessionId === this.id && allowedTool(tool)
-        const once = team && params.options.find((o) => o.kind === 'allow_once')
-        if (!once) this.denied = true
-        this.write({
-          id,
-          result: {
-            outcome: once ? { outcome: 'selected', optionId: once.optionId } : { outcome: 'cancelled' },
-          },
-        })
+        void this.permission(id, params).catch((e) => this.close(e))
       } else this.write({ id, error: { code: -32601, message: 'Unsupported client operation' } })
       return
     }
@@ -99,10 +90,44 @@ export class Commander {
     if (error) box.reject(Error(safeError(error)))
     else box.resolve(result)
   }
+  async permission(id, params) {
+    const turn = this.turn
+    const tool = params.toolCall
+    const once = params.options?.find((o) => o.kind === 'allow_once')
+    const valid = turn && tool && params.sessionId === this.id && !turn.signal.aborted
+    const outcome =
+      valid && once ? await this.access.decide(tool, allowedTool(tool), turn.signal) : 'unavailable'
+    if (this.closed) return
+    const ok =
+      valid &&
+      this.turn === turn &&
+      !turn.signal.aborted &&
+      this.access.current() &&
+      outcome === 'allowed-once'
+    if (valid && !ok && this.turn === turn) {
+      const label = safeError(tool.name || tool.kind || 'tool')
+      const reason = { rejected: '未获允许', cancelled: '已取消', unavailable: '没有可用的单次审批' }
+      turn.send(
+        '\n\nNeon 操作 ' +
+          label +
+          ' ' +
+          (reason[outcome] || '已停止') +
+          '（DSH 访问模式 ' +
+          this.access.initial +
+          '）。\n\n',
+      )
+    }
+    this.write({
+      id,
+      result: {
+        outcome: ok ? { outcome: 'selected', optionId: once.optionId } : { outcome: 'cancelled' },
+      },
+    })
+  }
   async open() {
     this.team = await serveTeam(async (worker, task) => {
       const turn = this.turn
-      if (!turn || turn.signal.aborted || this.denied) throw Error('当前没有可委派的任务')
+      if (!turn || turn.signal.aborted || !this.access.current()) throw Error('当前没有可委派的任务')
       const key = worker + ':' + task.trim()
       if (turn.jobs.has(key)) return turn.jobs.get(key)
       if (turn.jobs.size >= 8) throw Error('本轮已派发 8 项任务，请先验收')
@@ -137,7 +162,7 @@ export class Commander {
         delete env[k]
     const p = (this.proc = spawn(
       existsSync(binary) ? binary : 'agy',
-      ['acp', '--stdio', '--sandbox', '--disable-telemetry'],
+      ['acp', '--stdio', ...(this.access.full ? [] : ['--sandbox']), '--disable-telemetry'],
       {
         cwd: this.cwd,
         env,
@@ -157,7 +182,7 @@ export class Commander {
     const hello = await this.call('initialize', {
       protocolVersion: 1,
       clientCapabilities: {},
-      clientInfo: { name: 'DSH Neon', version: '0.1.0' },
+      clientInfo: { name: 'DSH Neon', version: '0.1.1' },
     })
     if (!hello.agentCapabilities?.mcpCapabilities?.http) throw Error('需要支持 MCP HTTP 的官方 agy')
     const input = { cwd: this.cwd, mcpServers: [this.team.config] }
@@ -192,11 +217,11 @@ export class Commander {
   async ask(text, signal, send) {
     if (this.busy) throw Error('请等待当前任务完成')
     this.busy = true
-    this.denied = false
     const cancel = () => this.close(Error('已取消'))
     signal.addEventListener('abort', cancel, { once: true })
     try {
       signal.throwIfAborted()
+      if (!this.access.current()) throw Error('访问模式已改变，请重试')
       if (!this.id) await this.open()
       signal.throwIfAborted()
       const local = new AbortController()
@@ -214,7 +239,6 @@ export class Commander {
         },
         30 * 60 * 1000,
       )
-      if (this.denied) send('\n\n本轮有权限请求未获批准。')
       if (done.stopReason !== 'end_turn') throw Error('Neon 停止：' + done.stopReason)
     } catch (e) {
       this.close(e)
