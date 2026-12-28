@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -73,3 +73,43 @@ if (process.env.DSH_TEST_ASTRA63 === '1') {
     assert.equal(dump('web'), web)
   })
 }
+
+test('preserves failed setups, allows retry and excludes a second installer', t => {
+  const home = mkdtempSync(join(tmpdir(), 'collab retry-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const dir = join(home, 'profiles/collab-astra63')
+  const env = { ...process.env, DSH_HOME: home, PATH: `${home}:${process.env.PATH}`, FAIL: '1' }
+  const setup = () => execFileSync('sh', ['scripts/setup-astra63.sh'], {
+    cwd: join(import.meta.dirname, '..'), env, encoding: 'utf8', stdio: 'pipe',
+  })
+  writeFileSync(join(home, 'npm'), '#!/bin/sh\necho preset.tgz\n', { mode: 0o755 })
+  writeFileSync(join(home, 'dsh'), `#!/bin/sh
+set -eu
+case "$1" in
+  --version) echo 0.4.0-rc.1 ;;
+  --profile)
+    # A second installer must be refused even before DSH writes its first file.
+    if [ "$FAIL" = 0 ] && [ "\${3:-}" = --from-default-profile ]; then
+      if FAIL=1 sh scripts/setup-astra63.sh 2>"$DSH_HOME/second.log"; then exit 43; fi
+      grep -q '保留已有配置' "$DSH_HOME/second.log" || exit 44
+    fi
+    mkdir -p "$DSH_HOME/profiles/$2" ;;
+  plugin)
+    [ "$FAIL" = 0 ] || exit 42
+    bin="$DSH_HOME/profiles/$3/node_modules/.bin"
+    mkdir -p "$bin"
+    printf '%s\\n' '#!/bin/sh' 'echo codex-cli 0.180.0' > "$bin/codex"
+    chmod +x "$bin/codex" ;;
+  *) exit 2 ;;
+esac
+`, { mode: 0o755 })
+  for (const suffix of ['.failed', '.failed.1']) {
+    assert.throws(setup, { status: 42 })
+    assert.ok(existsSync(join(dir + suffix, 'pnpm-workspace.yaml')))
+    assert.ok(!existsSync(dir))
+  }
+  env.FAIL = '0'
+  assert.match(setup(), /codex-cli 0\.180\.0/)
+  assert.throws(setup, /保留已有配置/)
+  assert.ok(existsSync(join(dir, 'cordis.patch.yml')))
+})
