@@ -1,0 +1,15 @@
+- insert:
+    - id: neon-commander
+      name: dsh-neon-commander
+    - id: preset-collab-neon
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: collab-neon
+        name: 协作模式 · Neon 会员版
+        description: Gemini Neon High 负责分工和验收，可派给 Codex 与 DeepSeek。使用本机 Antigravity 登录。
+        order: 2.6
+        plugins:
+          - id: tool-registry-native
+            name: '@deepseek-ai/dsh-tool-registry-native'
+            config:
+              allow: []

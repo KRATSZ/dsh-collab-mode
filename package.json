@@ -26,6 +26,6 @@
     "collab"
   ],
   "scripts": {
-    "test": "node --test test/collab.test.mjs"
+    "test": "node --test test/collab.test.mjs test/neon.test.mjs"
   }
 }

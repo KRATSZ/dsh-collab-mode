@@ -4,6 +4,14 @@
 
 当前版本 **0.2.0-rc.1**，适配 DSH 0.4。仍在用 DSH 0.3 请保留 [协作模式 0.1.2](https://github.com/KRATSZ/dsh-collab-mode/tree/3a7a3e891d24564f8d34c5221d4d518a1db457a1)。
 
+## 可选的 Neon 会员指挥官
+
+保留原协作模式，另装 [Neon 插件](neon/README.md)。完全退出并重开 DSH，新建会话，在输入框上方的 Agent 预设中选择 **协作模式 · Neon 会员版**。底部模型栏可能仍显示 DeepSeek 或「请选择模型」，无需切到 Google API。要恢复自选主模型，新建会话选回「协作模式」。
+
+Neon High 使用本机 Antigravity 登录，Codex 与 DeepSeek Flash 分别使用原有授权和 API。只接收文字任务。可在空目录试用以下指令。
+
+> 让 Codex 在当前目录新建 cost.py，实现 total(base, qty) 并验证 12 乘 3 和 12 乘 0。再让 DeepSeek 只读复核文件里的断言。你负责汇总两份结果，失败就告诉我。
+
 ## 安装方式二选一
 
 准备好 Git、npm 和 DSH 命令行。先下载仓库，检查 DSH 版本。
