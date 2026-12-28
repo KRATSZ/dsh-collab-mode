@@ -19,6 +19,19 @@ if [ -e "$dir" ] || [ -L "$dir" ]; then
   exit 1
 fi
 
+# Archive an incomplete profile so another run can start cleanly.
+save_failed_profile() {
+  [ -d "$dir" ] || return 0
+  failed="$dir.failed"
+  suffix=0
+  while [ -e "$failed" ] || [ -L "$failed" ]; do
+    suffix=$((suffix + 1))
+    failed="$dir.failed.$suffix"
+  done
+  mv "$dir" "$failed" && echo "安装失败，已保留未完成配置 ${failed}。" >&2
+}
+trap save_failed_profile EXIT
+
 dsh --profile "$profile" --from-default-profile web --dump-config >/dev/null
 cat >>"$dir/pnpm-workspace.yaml" <<'YAML'
 
@@ -40,4 +53,5 @@ cat >"$dir/cordis.patch.yml" <<'YAML'
 YAML
 dsh --profile "$profile" --dump-config >/dev/null
 "$dir/node_modules/.bin/codex" --version | grep -Fx 'codex-cli 0.180.0'
+trap - EXIT
 echo "已创建 ${profile}。启动命令为 dsh --profile $profile"
