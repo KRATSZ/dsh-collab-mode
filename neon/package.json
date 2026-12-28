@@ -1,6 +1,6 @@
 {
   "name": "dsh-neon-commander",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "DSH 协作模式 · Neon 会员版，使用官方 Antigravity ACP 和 DSH 子助手",
   "type": "module",
   "main": "./index.mjs",

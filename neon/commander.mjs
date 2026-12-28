@@ -47,11 +47,14 @@ export class Commander {
     if (this.closed) throw Error('Antigravity 已断开')
     this.proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n')
   }
-  call(method, params, timeout = 45000) {
+  call(method, params) {
     const id = ++this.seq
     const box = Promise.withResolvers()
     this.pending.set(id, box)
-    const timer = setTimeout(() => this.close(Error('Antigravity 超时，已停止本次任务')), timeout)
+    // Bound only the ACP handshake. A prompt can wait for workers or user approval indefinitely.
+    const timer = method === 'session/prompt'
+      ? undefined
+      : setTimeout(() => this.close(Error('Antigravity 建立会话超时')), 45000)
     try {
       this.write({ id, method, params })
     } catch (e) {
@@ -124,13 +127,12 @@ export class Commander {
       },
     })
   }
-  async open() {
+  async startTeam() {
     this.team = await serveTeam(async (worker, task) => {
       const turn = this.turn
       if (!turn || turn.signal.aborted || !this.access.current()) throw Error('当前没有可委派的任务')
       const key = worker + ':' + task.trim()
       if (turn.jobs.has(key)) return turn.jobs.get(key)
-      if (turn.jobs.size >= 8) throw Error('本轮已派发 8 项任务，请先验收')
       const job = (async () => {
         turn.send('\n\n**Neon → ' + (worker === 'codex' ? 'Codex' : 'DeepSeek') + '** · 已派发\n\n')
         try {
@@ -151,6 +153,9 @@ export class Commander {
       turn.jobs.set(key, job)
       return job
     })
+  }
+  async open() {
+    await this.startTeam()
     if (this.closed) {
       this.team.close()
       throw Error('已取消')
@@ -182,7 +187,7 @@ export class Commander {
     const hello = await this.call('initialize', {
       protocolVersion: 1,
       clientCapabilities: {},
-      clientInfo: { name: 'DSH Neon', version: '0.1.1' },
+      clientInfo: { name: 'DSH Neon', version: '0.1.2' },
     })
     if (!hello.agentCapabilities?.mcpCapabilities?.http) throw Error('需要支持 MCP HTTP 的官方 agy')
     const input = { cwd: this.cwd, mcpServers: [this.team.config] }
@@ -231,14 +236,10 @@ export class Commander {
         send,
         jobs: new Map(),
       }
-      const done = await this.call(
-        'session/prompt',
-        {
-          sessionId: this.id,
-          prompt: [{ type: 'text', text: instructions + '\n\n用户任务：\n' + text }],
-        },
-        30 * 60 * 1000,
-      )
+      const done = await this.call('session/prompt', {
+        sessionId: this.id,
+        prompt: [{ type: 'text', text: instructions + '\n\n用户任务：\n' + text }],
+      })
       if (done.stopReason !== 'end_turn') throw Error('Neon 停止：' + done.stopReason)
     } catch (e) {
       this.close(e)

@@ -1,6 +1,6 @@
 {
   "name": "dsh-collab-mode",
-  "version": "0.2.0-rc.1",
+  "version": "0.2.0-rc.2",
   "description": "DeepSeek Harness 协作模式。主模型自选，编程优先委派给可选的官方 Codex，DeepSeek 可接手。",
   "license": "MIT",
   "engines": {

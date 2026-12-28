@@ -44,7 +44,7 @@ export async function serveTeam(delegate) {
         return ok({
           protocolVersion: params.protocolVersion,
           capabilities: { tools: {} },
-          serverInfo: { name: 'dsh_team', version: '0.1.1' },
+          serverInfo: { name: 'dsh_team', version: '0.1.2' },
         })
       if (method === 'ping') return ok({})
       if (method === 'tools/list') return ok({ tools })

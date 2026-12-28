@@ -239,3 +239,56 @@ test('stale permissions, other session ids and permanent-only requests cannot ac
   assert.equal((await s.request(command)).outcome, 'cancelled')
   assert.equal(s.requests.length, 0)
 })
+
+test('one Neon turn dispatches beyond eight jobs and coalesces duplicates', async (t) => {
+  const calls = []
+  const c = new Commander('/tmp', async (worker, task) => {
+    calls.push([worker, task])
+    return { ok: true, reply: task }
+  }, 'multiple-jobs', { current: () => true })
+  t.after(() => c.close())
+  await c.startTeam()
+  c.id = 'test'
+  const ac = new AbortController()
+  const prompt = Promise.withResolvers()
+  c.write = (message) => prompt.resolve(message)
+  const turn = c.ask('test', ac.signal, () => {})
+  const message = await prompt.promise
+  const { url, headers } = c.team.config
+  for (let i = 0; i <= 12; i++) {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { Authorization: headers[0].value },
+      body: JSON.stringify({
+        jsonrpc: '2.0', method: 'tools/call', id: i,
+        params: { name: i % 2 ? 'dispatch_codex' : 'dispatch_deepseek', arguments: { task: 'job ' + (i % 12) } },
+      }),
+    })
+    const { result } = await response.json()
+    assert.equal(result.isError, false)
+    assert.equal(JSON.parse(result.content[0].text).reply, 'job ' + (i % 12))
+  }
+  assert.equal(calls.length, 12)
+  c.receive(JSON.stringify({ id: message.id, result: { stopReason: 'end_turn' } }))
+  await turn
+})
+
+test('long prompts survive 30 minutes and can still complete or be cancelled', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const c = new Commander('/tmp', () => {}, 'long-prompt', { current: () => true })
+  c.id = 'test'
+  let request
+  c.write = (m) => { request = m }
+  const ac = new AbortController()
+  const turn = c.ask('first', ac.signal, () => {})
+  assert.equal(request.method, 'session/prompt')
+  t.mock.timers.tick(6 * 60 * 60 * 1000)
+  assert.equal(c.pending.size, 1)
+  c.receive(JSON.stringify({ id: request.id, result: { stopReason: 'end_turn' } }))
+  await turn
+  const next = c.ask('second', ac.signal, () => {})
+  t.mock.timers.tick(6 * 60 * 60 * 1000)
+  ac.abort()
+  await assert.rejects(next, /已取消/)
+  assert.equal(c.pending.size, 0)
+})

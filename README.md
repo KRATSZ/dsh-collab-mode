@@ -2,7 +2,9 @@
 
 **小事直接做，编程交给 Codex，主助手负责验收。** 主模型由你选。需要追问或 Codex 不可用时，可让 DeepSeek Flash 接手，需配置 DeepSeek 官方 API 密钥。
 
-当前版本 **0.2.0-rc.1**，适配 DSH 0.4。仍在用 DSH 0.3 请保留 [协作模式 0.1.2](https://github.com/KRATSZ/dsh-collab-mode/tree/3a7a3e891d24564f8d34c5221d4d518a1db457a1)。
+当前版本 **0.2.0-rc.2**，适配 DSH 0.4。仍在用 DSH 0.3 请保留 [协作模式 0.1.2](https://github.com/KRATSZ/dsh-collab-mode/tree/3a7a3e891d24564f8d34c5221d4d518a1db457a1)。
+
+两种协作模式都不额外限制每轮派活总数和执行时长。普通版的修复尝试按实际进展继续。DSH 的并发名额、目标轮数和服务商额度仍生效。
 
 ## 可选的 Neon 会员指挥官
 
@@ -39,7 +41,7 @@ dsh --profile collab-astra63
 
 ```sh
 npm pack
-dsh plugin --profile desktop add -w ./dsh-collab-mode-0.2.0-rc.1.tgz
+dsh plugin --profile desktop add -w ./dsh-collab-mode-0.2.0-rc.2.tgz
 ```
 
 重启 DSH，新建会话，选择「协作模式」。要用 Codex，请在插件页启用官方「Codex 子智能体」。旧版 `codex-native` 设置不会自动迁移。

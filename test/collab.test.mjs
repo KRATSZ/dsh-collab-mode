@@ -32,6 +32,8 @@ test('install the packed preset in a clean DSH 0.4 Web profile and restore it', 
   const added = after.slice(before.length)
   assert.deepEqual(added.match(/^- id: .+$/gm), ['- id: preset-collab'])
   assert.match(added, /^    id: collab$/m)
+  assert.match(added, /有进展或有可验证的新办法就继续/)
+  assert.doesNotMatch(added, /连续两轮|defaultMaxGoalRounds:|maxActiveSubagents:/)
   assert.match(added, /dsh-tool-registry-native/)
   const allowed = added.split('allow:')[1].split('      - id:')[0]
   assert.match(allowed, /\bsubagent_codex\b/)
