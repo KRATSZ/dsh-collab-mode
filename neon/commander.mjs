@@ -6,6 +6,7 @@ import { agy } from './catalog.mjs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { serveTeam, safeError } from './team.mjs'
+import pkg from '../package.json' with { type: 'json' }
 
 const instructions = `你是 DeepSeek Harness 协作模式的主助手，使用中文简洁回答。
 小事直接答。编程和测试优先用 dsh_team 的 dispatch_codex，独立检查、第二意见或用户指定时用 dispatch_deepseek。
@@ -47,6 +48,7 @@ export class Commander {
     this.proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n')
   }
   call(method, params) {
+    if (this.closed) throw Error('Antigravity 已断开')
     const id = ++this.seq
     const box = Promise.withResolvers()
     this.pending.set(id, box)
@@ -110,14 +112,9 @@ export class Commander {
     if (valid && !ok && this.turn === turn) {
       const label = safeError(tool.name || tool.kind || 'tool')
       const reason = { rejected: '未获允许', cancelled: '已取消', unavailable: '没有可用的单次审批' }
+      const status = reason[outcome] || '已停止'
       turn.send(
-        '\n\n会员助手操作 ' +
-          label +
-          ' ' +
-          (reason[outcome] || '已停止') +
-          '（DSH 访问模式 ' +
-          this.access.initial +
-          '）。\n\n',
+        '\n\n会员助手操作 ' + label + ' ' + status + '（DSH 访问模式 ' + this.access.initial + '）。\n\n',
       )
     }
     this.write({
@@ -134,16 +131,11 @@ export class Commander {
       const key = worker + ':' + task.trim()
       if (turn.jobs.has(key)) return turn.jobs.get(key)
       const job = (async () => {
-        turn.send('\n\n**会员助手 → ' + (worker === 'codex' ? 'Codex' : 'DeepSeek') + '** · 已派发\n\n')
+        const label = worker === 'codex' ? 'Codex' : 'DeepSeek'
+        turn.send('\n\n**会员助手 → ' + label + '** · 已派发\n\n')
         try {
           const r = await this.delegate(worker, task, turn.signal)
-          turn.send(
-            '\n\n**' +
-              (worker === 'codex' ? 'Codex' : 'DeepSeek') +
-              '** · ' +
-              (r.ok ? '已返回' : '未完成') +
-              '\n\n',
-          )
+          turn.send('\n\n**' + label + '** · ' + (r.ok ? '已返回' : '未完成') + '\n\n')
           return r
         } catch (e) {
           turn.send('\n\n派活失败：' + safeError(e) + '\n\n')
@@ -183,7 +175,7 @@ export class Commander {
     const hello = await this.call('initialize', {
       protocolVersion: 1,
       clientCapabilities: {},
-      clientInfo: { name: 'DSH Collab', version: '0.3.1' },
+      clientInfo: { name: 'DSH Collab', version: pkg.version },
     })
     if (!hello.agentCapabilities?.mcpCapabilities?.http) throw Error('需要支持 MCP HTTP 的官方 agy')
     const input = { cwd: this.cwd, mcpServers: [this.team.config] }

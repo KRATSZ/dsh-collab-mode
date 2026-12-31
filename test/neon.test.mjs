@@ -76,6 +76,7 @@ test('cancellation releases the DSH activation and does not route elsewhere', as
   const abort = new AbortController()
   const box = Promise.withResolvers()
   let calls = 0
+  let disposals = 0
   const ctx = {
     subagents: {
       startActivation: async (spec) => {
@@ -83,7 +84,10 @@ test('cancellation releases the DSH activation and does not route elsewhere', as
         assert.equal(spec.provider, 'codex')
         assert.equal(spec.delivery, 'caller')
         return {
-          dispose: async () => box.resolve({ stopReason: 'aborted', output: [] }),
+          dispose: async () => {
+            disposals++
+            box.resolve({ stopReason: 'aborted', output: [] })
+          },
           result: box.promise,
         }
       },
@@ -94,12 +98,15 @@ test('cancellation releases the DSH activation and does not route elsewhere', as
   abort.abort()
   assert.equal((await work).ok, false)
   assert.equal(calls, 1)
+  assert.equal(disposals, 1)
 })
 
 test('a cancelled ACP session cannot accept a stale request', async () => {
   const c = new Commander('/tmp', () => assert.fail('unexpected job'), 'test')
   c.close()
   assert.throws(() => c.write({}), /断开/)
+  assert.throws(() => c.call('session/prompt', {}), /断开/)
+  assert.equal(c.pending.size, 0)
   const a = new AbortController()
   a.abort()
   await assert.rejects(c.ask('hi', a.signal, () => {}))

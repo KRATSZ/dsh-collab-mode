@@ -1,9 +1,9 @@
+import { Readable } from 'node:stream'
 import { accessFor } from './permissions.mjs'
 import { Commander } from './commander.mjs'
-import { dispatch, safeError } from './team.mjs'
-
+import { dispatch, safeError, visibleText } from './team.mjs'
 import { catalog, memberOutput, memberSelection, route } from './catalog.mjs'
-import { handoff, installAlias, isCollab, legacyBindings, memberMetadata, registerModels } from './models.mjs'
+import { handoff, bindPresets, memberMetadata, registerModels } from './models.mjs'
 
 // The host executes tools only after an accepted response. Explain a
 // provider rejection without retrying or billing a different model.
@@ -37,15 +37,8 @@ export function apply(ctx) {
   const live = new Map()
   const ready = new Map()
   const list = catalog()
-  function selected(agent) {
-    return (
-      agent &&
-      agent.session?.header?.origin !== 'subagent' &&
-      isCollab(ctx.agentPresets.composedPreset(agent.ctx))
-    )
-  }
-  installAlias(ctx)
-  const bindings = legacyBindings(ctx, selected)
+  const bindings = bindPresets(ctx)
+  const { selected } = bindings
   ctx.llm?.registerAdapter([route], memberMetadata(list))
   ctx.on('agent/status', ({ agent, status }) => {
     if (status === 'idle') {
@@ -69,14 +62,10 @@ export function apply(ctx) {
       const input = decision.messages.filter((m) => m.source.kind === 'user')
       if (!input.length) return decision
       const blocks = input.flatMap((m) => m.content)
-      const text = blocks
-        .filter((b) => b.type === 'text')
-        .map((b) => b.text)
-        .join('\n')
       ready.set(agent.id, {
         agent,
         signal,
-        text,
+        text: visibleText(blocks),
         selection: modelSelection,
         unsupported: blocks.some((b) => b.type !== 'text'),
         bridge: previous && previous !== route ? new Set(input.map((m) => m.id)) : undefined,
@@ -110,67 +99,46 @@ export function apply(ctx) {
     return display(ticket)
   })
 
-  async function* display({ agent, signal, text, unsupported, selection }) {
+  async function run({ agent, signal, text, unsupported, selection }, send) {
+    if (unsupported || !text?.trim()) throw Error('请直接输入文字任务，暂不支持附件')
+    const target = memberSelection(await list(), selection)
+    signal.throwIfAborted()
+    const cwd = await ctx.workingDirectory.ensure(agent, signal)
+    let client = live.get(agent)
+    if (!client || client.closed || client.cwd !== cwd || !client.access.current()) {
+      client?.close()
+      client = new Commander(
+        cwd,
+        (worker, task, abort) => dispatch(ctx, agent, worker, task, abort),
+        agent.id,
+        accessFor(ctx, agent),
+      )
+      live.set(agent, client)
+    }
+    await client.ask(text, signal, send, target)
+  }
+
+  async function* display(ticket) {
     yield { type: 'block-start', index: 0, blockType: 'text' }
-    let content = ''
-    const chunks = []
-    let wake,
-      done = false,
-      failure
-    function send(delta) {
-      if (delta) {
-        chunks.push(delta)
-        wake?.()
-      }
-    }
-    const output = memberOutput(send)
-    async function run() {
-      if (unsupported || !text?.trim()) throw Error('请直接输入文字任务，暂不支持附件')
-      const target = memberSelection(await list(), selection)
-      signal.throwIfAborted()
-      const cwd = await ctx.workingDirectory.ensure(agent, signal)
-      let client = live.get(agent)
-      if (!client || client.closed || client.cwd !== cwd || !client.access.current()) {
-        client?.close()
-        client = new Commander(
-          cwd,
-          (worker, task, abort) => dispatch(ctx, agent, worker, task, abort),
-          agent.id,
-          accessFor(ctx, agent),
-        )
-        live.set(agent, client)
-      }
-      await client.ask(text, signal, output.write, target)
-    }
-    const work = run()
-      .catch((e) => {
-        failure = safeError(e)
-        if (/quota|resource.exhausted|rate.limit|429/i.test(failure)) {
-          failure = '会员模型限额。请在模型菜单切换其他模型后重发，未自动调用 API'
-          void list(true)
-        }
-      })
-      .finally(() => {
+    // ACP pushes text callbacks. Object mode preserves each delta until DSH reads it.
+    const chunks = new Readable({ objectMode: true, read() {} })
+    const output = memberOutput((delta) => chunks.push(delta))
+    const result = run(ticket, output.write)
+      .catch(safeError)
+      .then((error) => {
         const notice = output.finish()
-        if (notice && !signal.aborted) {
-          failure = notice
-          void list(true)
-        }
-        done = true
-        wake?.()
+        chunks.push(null)
+        if (ticket.signal.aborted || (!notice && !/quota|resource.exhausted|rate.limit|429/i.test(error)))
+          return error
+        void list(true)
+        return notice || '会员模型限额。请在模型菜单切换其他模型后重发，未自动调用 API'
       })
-    while (!done || chunks.length) {
-      if (!chunks.length)
-        await new Promise((resolve) => {
-          wake = resolve
-        })
-      while (chunks.length) {
-        const delta = chunks.shift()
-        content += delta
-        yield { type: 'text-delta', index: 0, text: delta }
-      }
+    let content = ''
+    for await (const delta of chunks) {
+      content += delta
+      yield { type: 'text-delta', index: 0, text: delta }
     }
-    await work
+    const failure = await result
     yield { type: 'block-end', index: 0, block: { type: 'text', text: content } }
     if (failure || !content.trim()) {
       yield {
@@ -201,5 +169,5 @@ export function apply(ctx) {
     live.clear()
     ready.clear()
   })
-  if (ctx.typert) return registerModels(ctx, list, selected, bindings)
+  if (ctx.typert) return registerModels(ctx, list, bindings)
 }

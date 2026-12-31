@@ -5,6 +5,7 @@
   const pkg = 'dsh-collab-mode'
   const key = 'collabModels'
   const provider = 'antigravity-acp'
+  const isCollab = (id) => id === 'collab' || id === 'collab-neon'
   const codec = {
     mode: 'strict',
     typeSymbol: pkg + '#string',
@@ -36,7 +37,7 @@
   }))
   const contribution = { package: pkg, descriptors }
   if (typeof window === 'undefined') {
-    module.exports = contribution
+    module.exports = { ...contribution, key, isCollab }
     return
   }
 
@@ -48,9 +49,17 @@
   const quota = (q) => q.map(remaining).join(' · ') || '额度未知'
   const recovery = (q) =>
     q
-      .filter((b) => b.reset)
+      .filter((b) => Number.isFinite(Date.parse(b.reset)))
       .map((b) => remaining(b) + '，预计 ' + new Date(b.reset).toLocaleString() + ' 重置')
       .join('\n')
+  function memberModel(model) {
+    const reset = recovery(model.quota)
+    return {
+      ...model,
+      name: model.name + (model.quota.some((b) => b.remaining <= 0) ? ' · 会员已用完' : ' · 会员'),
+      description: ['剩余 ' + quota(model.quota), reset].filter(Boolean).join('\n'),
+    }
+  }
 
   window.__ModuleLoader__.load({
     id: pkg,
@@ -103,7 +112,7 @@
         async function update(method = 'list') {
           const seq = ++generation
           const preset = projection.getSnapshot()
-          const known = preset === 'collab' || preset === 'collab-neon'
+          const known = isCollab(preset)
           if (!known && preset != null) {
             enabled = false
             group = undefined
@@ -111,28 +120,18 @@
             return
           }
           enabled = known
-          status = { ...status, loading: true }
+          status = { ...status, loading: true, refreshed: false }
           sync()
           try {
             const models = await request(method)
             if (seq !== generation || disposed) return
             lastRead = Date.now()
             enabled = models != null
-            status = { ...status, loading: false }
+            status = { ...status, loading: false, refreshed: method === 'refresh' }
             group = models?.length
-              ? {
-                  id: provider,
-                  name: 'Antigravity 会员',
-                  models: models.map((m) => ({
-                    ...m,
-                    name: m.name + (m.quota.some((b) => b.remaining <= 0) ? ' · 会员已用完' : ' · 会员'),
-                    description:
-                      '剩余 ' + quota(m.quota) + (recovery(m.quota) ? '\n' + recovery(m.quota) : ''),
-                  })),
-                }
+              ? { id: provider, name: 'Antigravity 会员', models: models.map(memberModel) }
               : undefined
             directory.syncInputs()
-            return !!group
           } catch (error) {
             if (!disposed && seq === generation) {
               status = { ...status, loading: false }
@@ -177,19 +176,14 @@
               (cb) => store.subscribe(cb),
               () => store.getSnapshot(),
             )
-            const [loading, setLoading] = React.useState(false)
-            const [refreshed, setRefreshed] = React.useState('')
-            const onOpen = state.collabStatus?.onOpen
-            React.useEffect(() => {
-              onOpen?.()
-            }, [onOpen])
+            const status = state.collabStatus
+            React.useEffect(() => status?.onOpen(), [status?.onOpen])
+            if (!status) return null
             const models = state.groups.find((g) => g.id === provider)?.models
-            if (!state.collabStatus) return null
-            const busy = loading || state.collabStatus.loading
-            const label = busy
+            const label = status.loading
               ? '正在查询会员模型…'
               : models?.length
-                ? '会员剩余 · 点击刷新' + refreshed
+                ? '会员剩余 · 点击刷新' + (status.refreshed ? ' · 已更新' : '')
                 : '会员不可用 · 检查 agy 登录后重试'
             const details = new Map()
             for (const m of models ?? []) {
@@ -201,7 +195,7 @@
               {
                 type: 'button',
                 role: 'menuitem',
-                disabled: busy,
+                disabled: status.loading,
                 style: {
                   display: 'grid',
                   gap: 4,
@@ -215,15 +209,7 @@
                   fontSize: 13,
                 },
                 title: Array.from(details.values(), (m) => m.name + '\n' + recovery(m.quota)).join('\n'),
-                onClick: async () => {
-                  setLoading(true)
-                  try {
-                    setRefreshed('')
-                    if (await state.collabStatus.refresh()) setRefreshed(' · 已更新')
-                  } finally {
-                    setLoading(false)
-                  }
-                },
+                onClick: status.refresh,
               },
               h('strong', null, label),
               ...Array.from(details.values(), (m) =>

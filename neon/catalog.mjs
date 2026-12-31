@@ -94,10 +94,15 @@ export function catalog(run = query) {
   const usage = cached(async () => parseUsage(await run('usage', '--json')), 60000)
   return async (refresh = false) => {
     const [available, groups] = await Promise.all([models(refresh), usage(refresh)])
-    if (!available.length) return []
+    // Never show a cached 0% after reset or assume the account refilled.
+    // Evaluate on every read so selection and the picker see the same windows.
+    const now = Date.now()
     return available.map((model) => ({
       ...model,
-      quota: groups.find((g) => g.names.includes(model.name))?.buckets ?? [],
+      quota:
+        groups
+          .find((g) => g.names.includes(model.name))
+          ?.buckets.filter((b) => !(Date.parse(b.reset) <= now)) ?? [],
     }))
   }
 }
@@ -108,7 +113,7 @@ export function memberSelection(models, selection) {
   const reasoningEffort = selection.reasoningEffort ?? item.reasoning?.defaultEffort
   if (reasoningEffort !== undefined && !item.reasoning?.efforts.some((e) => e.id === reasoningEffort))
     throw Error('该模型不支持这个思考档位，请重新选择')
-  const exhausted = item.quota?.find((b) => b.remaining <= 0 && !(Date.parse(b.reset) <= Date.now()))
+  const exhausted = item.quota?.find((b) => b.remaining <= 0)
   if (exhausted) {
     const reset = Date.parse(exhausted.reset)
     const when = Number.isFinite(reset) ? '，预计 ' + new Date(reset).toLocaleString('zh-CN') + ' 恢复' : ''
@@ -121,22 +126,32 @@ export function memberSelection(models, selection) {
 // text. Hold only a possible terminal notice, even across ACP chunks.
 export function memberOutput(emit) {
   let tail = ''
-  const prefix = 'Individual quota reached.'
+  let lineStart = true
+  const prefix = 'individual quota reached.'
   const notice =
     /^(?:⚠\uFE0F?\s*)?Individual quota reached\. Please upgrade your subscription to increase your limits\. Resets in ((?:\d+[dhms])+)[.]?$/i
   return {
     write(delta) {
+      if (!delta) return
       tail += delta
       const start = tail.trimEnd().lastIndexOf('\n') + 1
       if (start) {
         emit(tail.slice(0, start))
         tail = tail.slice(start)
+        lineStart = true
       }
-      const candidate = tail.trimStart().replace(/^⚠\uFE0F?\s*/, '')
-      if (tail.length > 300 || !(prefix.startsWith(candidate) || candidate.startsWith(prefix))) {
-        emit(tail)
-        tail = ''
+      if (lineStart && tail.length <= 300) {
+        const candidate = tail
+          .trimStart()
+          .replace(/^⚠\uFE0F?\s*/, '')
+          .toLowerCase()
+        if (prefix.startsWith(candidate) || candidate.startsWith(prefix)) return
       }
+      // Chunk boundaries are not line breaks. A quoted example can arrive
+      // in its own chunk after the first half of the line has been emitted.
+      lineStart = /\n\s*$/.test(tail)
+      emit(tail)
+      tail = ''
     },
     finish() {
       const match = notice.exec(tail.trim())

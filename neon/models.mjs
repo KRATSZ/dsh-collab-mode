@@ -1,8 +1,6 @@
 import remote from './client.js'
 import { memberSelection, route } from './catalog.mjs'
-import { safeError } from './team.mjs'
-
-export const isCollab = (id) => id === 'collab' || id === 'collab-neon'
+import { safeError, visibleText } from './team.mjs'
 
 // 0.4 locks a preset after the first task. Resolve the retired id on read
 // without adding another item to the roster or rewriting a session file.
@@ -28,11 +26,14 @@ export function installAlias(ctx) {
 // DSH retains the preset generation of an open conversation across hot
 // upgrades. The retired member-only generation had an empty tool allowlist.
 // Mapping its saved ID on resume cannot repair that already-bound scope.
-export function legacyBindings(ctx, selected) {
+export function bindPresets(ctx) {
+  installAlias(ctx)
   const busy = new WeakMap()
   let disposed = false
   const { agentPresets: registry } = ctx
-  const legacy = (agent) => selected(agent) && registry.composedPreset(agent.ctx) === 'collab-neon'
+  const preset = (agent) =>
+    agent && agent.session?.header?.origin !== 'subagent' && registry.composedPreset(agent.ctx)
+  const legacy = (agent) => preset(agent) === 'collab-neon'
   function ensure(agent) {
     if (disposed) return
     if (busy.has(agent)) return busy.get(agent)
@@ -66,6 +67,7 @@ export function legacyBindings(ctx, selected) {
       .catch((error) => ctx.logger.warn('检查旧协作会话失败：' + safeError(error)))
   }
   return {
+    selected: (agent) => remote.isCollab(preset(agent)),
     idle,
     async prepare(agent) {
       await ensure(agent)
@@ -95,16 +97,15 @@ export async function chooseModel(ctx, agent, selection, list, selected) {
   return target
 }
 
-export function registerModels(ctx, list, selected, bindings) {
+export function registerModels(ctx, list, bindings) {
+  const { selected } = bindings
+  const read = (refresh) => async (agent) => {
+    bindings.idle(agent)
+    return JSON.stringify(selected(agent) ? await list(refresh) : null)
+  }
   const service = {
-    async list(agent) {
-      bindings.idle(agent)
-      return JSON.stringify(selected(agent) ? await list() : null)
-    },
-    async refresh(agent) {
-      bindings.idle(agent)
-      return JSON.stringify(selected(agent) ? await list(true) : null)
-    },
+    list: read(false),
+    refresh: read(true),
     async choose(agent, selection) {
       try {
         await bindings.prepare(agent)
@@ -116,7 +117,7 @@ export function registerModels(ctx, list, selected, bindings) {
       }
     },
   }
-  const key = 'collabModels'
+  const { key } = remote
   service.typertRemote = Object.freeze({ service, serviceKey: key, namespace: key })
   ctx.provide(key, service)
   return ctx.typert.register({
@@ -136,11 +137,7 @@ export function handoff(messages, ids) {
   for (let i = messages.length - 1; i >= 0 && recent.length < 8 && left > 0; i--) {
     const { role, source, content, id } = messages[i]
     if (ids.has(id) || !(role === 'assistant' || (role === 'user' && source?.kind === 'user'))) continue
-    const text = content
-      .filter((b) => b.type === 'text')
-      .map((b) => b.text)
-      .join('\n')
-      .slice(-Math.min(2000, left))
+    const text = visibleText(content).slice(-Math.min(2000, left))
     if (!text.trim()) continue
     recent.unshift({ role, text })
     left -= text.length

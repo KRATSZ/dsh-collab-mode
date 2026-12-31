@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { catalog, memberOutput, memberSelection, parseModels, route } from '../neon/catalog.mjs'
 import { Commander } from '../neon/commander.mjs'
-import { chooseModel, handoff, installAlias, legacyBindings, memberMetadata } from '../neon/models.mjs'
+import { chooseModel, handoff, installAlias, bindPresets, memberMetadata } from '../neon/models.mjs'
 import { apply } from '../neon/index.mjs'
 
 const rows = [
@@ -90,6 +90,29 @@ test('zero in either window blocks only that account group, permits manual API a
   assert.equal(calls, 4)
 })
 
+test('cached quota expires at reset for both the picker and selection without assuming a refill', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 1) })
+  const group = {
+    description: 'Models: Gemini Neon',
+    buckets: [
+      { window: '5h', remaining_fraction: 0, reset_time: new Date(Date.now() + 1000).toISOString() },
+      { window: 'weekly', remaining_fraction: 0.4 },
+    ],
+  }
+  const list = catalog(async (kind) =>
+    kind === 'models' ? rows : JSON.stringify({ command: { data: { groups: [group] } } }),
+  )
+  const { choose } = fixture()
+  await assert.rejects(choose(subscription, list), /已用完/)
+  t.mock.timers.tick(1000)
+  const [model] = await list()
+  assert.deepEqual(
+    model.quota.map((b) => b.window),
+    ['weekly'],
+  )
+  await choose(subscription, list)
+})
+
 test('ordinary API remains available offline, during a membership failure, and after changing back', async () => {
   const { changes, choose } = fixture()
   const down = catalog(async () => {
@@ -173,15 +196,21 @@ test('metadata supports switch pressure checks without advertising a general mod
   assert.throws(() => stream({}), /仅限/)
 })
 
-test('a member turn is bound to the exact model and signal, consumed once, and never granted to a child', async () => {
+function hostHooks(agent, preset = 'collab') {
   const hooks = {}
   apply({
-    agentPresets: { composedPreset: () => 'collab' },
+    agentPresets: { composedPreset: () => preset },
+    agents: { get: () => agent },
     on: (key, fn) => {
       hooks[key] = fn
     },
   })
+  return hooks
+}
+
+test('a member turn is bound to the exact model and signal, consumed once, and never granted to a child', async () => {
   const agent = { id: 'A', ctx: {}, session: { requestHeader: () => undefined } }
+  const hooks = hostHooks(agent)
   const messages = [{ source: { kind: 'user' }, content: [{ type: 'text', text: 'hello' }] }]
   const signal = new AbortController().signal
   const request = { ...subscription, sessionId: agent.id, signal }
@@ -233,7 +262,10 @@ test('hot upgrade rebinds only idle live legacy roots, once, even with concurren
   })
   const old = root('open', 'collab-neon')
   const running = root('busy', 'collab-neon', 'running')
-  const child = { ...root('worker', 'collab-neon'), child: true }
+  const child = {
+    ...root('worker', 'collab-neon'),
+    session: { header: { origin: 'subagent' }, recorded: 'collab-neon' },
+  }
   const standard = root('plain', 'standard')
   const current = root('new', 'collab')
   const agents = [old, running, child, standard, current]
@@ -259,8 +291,7 @@ test('hot upgrade rebinds only idle live legacy roots, once, even with concurren
     effect: (f) => f(),
     logger: { warn: assert.fail },
   }
-  installAlias(ctx)
-  const bindings = legacyBindings(ctx, (a) => !a.child)
+  const bindings = bindPresets(ctx)
   await new Promise((resolve) => setImmediate(resolve))
   assert.deepEqual(changes, [old.ctx])
   assert.ok(bindings.pending(old))
@@ -285,49 +316,51 @@ test('hot upgrade rebinds only idle live legacy roots, once, even with concurren
 })
 
 test('a racing old API turn cannot issue a tool-less request while its preset is still retained', async () => {
-  const hooks = {}
-  apply({
-    agentPresets: { composedPreset: () => 'collab-neon' },
-    on: (key, listener) => {
-      hooks[key] = listener
-    },
-  })
   const agent = { ctx: {}, status: 'running', session: { header: {} } }
+  const hooks = hostHooks(agent, 'collab-neon')
   await assert.rejects(hooks['agent/pre-step']({ agent, modelSelection: local }, assert.fail), /未调用 API/)
 })
 
+function replay(chunks) {
+  const out = []
+  const stream = memberOutput((s) => out.push(s))
+  for (const chunk of chunks) stream.write(chunk)
+  const error = stream.finish()
+  return { error, text: out.join('') }
+}
+
+const notice =
+  '⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h48m18s.\n'
+
 test('terminal ACP quota notice is caught across every split point, preserving partial text', () => {
-  const notice =
-    '⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h48m18s.\n'
-  for (const text of [notice, '第一项已完成。\n\n' + notice]) {
-    for (let i = 0; i <= text.length; i++) {
-      const out = []
-      const stream = memberOutput((s) => out.push(s))
-      stream.write(text.slice(0, i))
-      stream.write(text.slice(i))
-      assert.match(stream.finish(), /2小时48分18秒.*未自动调用 API/)
-      assert.equal(out.join(''), text.slice(0, -notice.length))
+  for (const prefix of ['', '第一项已完成。\n\n']) {
+    const input = prefix + notice
+    for (let i = 0; i <= input.length; i++) {
+      const { error, text } = replay([input.slice(0, i), input.slice(i)])
+      assert.match(error, /2小时48分18秒.*未自动调用 API/)
+      assert.equal(text, prefix)
     }
   }
-  for (const text of ['普通回复', 'Individual', '提示举例\n' + notice + '还有后文', '⚠️ quota is fine']) {
-    const out = []
-    const stream = memberOutput((s) => out.push(s))
-    for (const c of text) stream.write(c)
-    assert.equal(stream.finish(), undefined)
-    assert.equal(out.join(''), text)
+})
+
+test('an inline quota example stays ordinary text even when ACP splits before the notice', () => {
+  for (const text of [
+    '普通回复',
+    'Individual',
+    '例如：' + notice,
+    '提示举例\n' + notice + '还有后文',
+    '⚠️ quota is fine',
+  ]) {
+    const expected = { error: undefined, text }
+    assert.deepEqual(replay(text), expected)
+    for (let i = 0; i <= text.length; i++)
+      assert.deepEqual(replay([text.slice(0, i), text.slice(i)]), expected)
   }
 })
 
 test('a genuine Google tool rejection remains an error and never duplicates a billed request', async () => {
-  const hooks = {}
   const agent = { ctx: {}, session: { header: {} } }
-  apply({
-    agentPresets: { composedPreset: () => 'collab' },
-    agents: { get: () => agent },
-    on: (key, listener) => {
-      hooks[key] = listener
-    },
-  })
+  const hooks = hostHooks(agent)
   let called = 0
   const failure = { code: 'PI_AI_ERROR', message: 'Provider stopped with: MALFORMED_FUNCTION_CALL' }
   const error = { type: 'finish', reason: { kind: 'error', failure } }

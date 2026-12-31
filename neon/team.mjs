@@ -1,14 +1,13 @@
 import { createServer } from 'node:http'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
+import pkg from '../package.json' with { type: 'json' }
 
 const tools = ['codex', 'deepseek'].map((worker, index) => ({
   name: 'dispatch_' + worker,
   description:
     'Delegate one bounded task to ' +
-    (index
-      ? 'DeepSeek Flash (analysis, review or alternate solution)'
-      : 'Codex (implementation and tests)') +
+    (index ? 'DeepSeek Flash (analysis, review or alternate solution)' : 'Codex (implementation and tests)') +
     ' in the current DSH workspace. Waits for the real result. Never retry a cancelled or rejected action.',
   inputSchema: {
     type: 'object',
@@ -44,7 +43,7 @@ export async function serveTeam(delegate) {
         return ok({
           protocolVersion: params.protocolVersion,
           capabilities: { tools: {} },
-          serverInfo: { name: 'dsh_team', version: '0.1.2' },
+          serverInfo: { name: 'dsh_team', version: pkg.version },
         })
       if (method === 'ping') return ok({})
       if (method === 'tools/list') return ok({ tools })
@@ -88,6 +87,13 @@ export function safeError(e) {
     .slice(0, 300)
 }
 
+export function visibleText(blocks) {
+  return blocks
+    .filter((b) => b.type === 'text')
+    .map((b) => b.text)
+    .join('\n')
+}
+
 export async function dispatch(ctx, parent, worker, task, signal) {
   signal.throwIfAborted()
   const deep = worker === 'deepseek'
@@ -114,17 +120,14 @@ export async function dispatch(ctx, parent, worker, task, signal) {
         }
       : {}),
   })
-  const cancel = () => {
-    void activation.dispose().catch(() => {})
-  }
+  let disposal
+  const dispose = () => (disposal ??= activation.dispose())
+  const cancel = () => void dispose().catch(() => {})
   signal.addEventListener('abort', cancel, { once: true })
   try {
     signal.throwIfAborted()
     const result = await activation.result
-    const text = result.output
-      .filter((b) => b.type === 'text')
-      .map((b) => b.text)
-      .join('\n')
+    const text = visibleText(result.output)
     return {
       worker,
       ok: result.stopReason === 'completed' && Boolean(text.trim()),
@@ -135,6 +138,6 @@ export async function dispatch(ctx, parent, worker, task, signal) {
     }
   } finally {
     signal.removeEventListener('abort', cancel)
-    await activation.dispose()
+    await dispose()
   }
 }
