@@ -25,6 +25,57 @@ export function installAlias(ctx) {
   }
 }
 
+// DSH retains the preset generation of an open conversation across hot
+// upgrades. The retired member-only generation had an empty tool allowlist.
+// Mapping its saved ID on resume cannot repair that already-bound scope.
+export function legacyBindings(ctx, selected) {
+  const busy = new WeakMap()
+  let disposed = false
+  const { agentPresets: registry } = ctx
+  const legacy = (agent) => selected(agent) && registry.composedPreset(agent.ctx) === 'collab-neon'
+  function ensure(agent) {
+    if (disposed) return
+    if (busy.has(agent)) return busy.get(agent)
+    if (!legacy(agent) || agent.status !== 'idle') return
+    const work = Promise.resolve()
+      .then(async () => {
+        if (disposed || !legacy(agent) || agent.status !== 'idle' || ctx.agents.get(agent.id) !== agent)
+          return
+        // Resolve the alias to the user's own collaboration preset. Do not
+        // copy tools, change permissions or rewrite a locked transcript.
+        if (registry.presetForSession(agent.session) !== 'collab') return
+        await registry.recompose(agent.ctx, 'collab')
+      })
+      .finally(() => busy.delete(agent))
+    busy.set(agent, work)
+    return work
+  }
+  function idle(agent) {
+    ensure(agent)?.catch((error) => ctx.logger.warn('旧协作会话载入失败：' + safeError(error)))
+  }
+  // Never await the loader from the plugin activation it is waiting for.
+  ctx.on('dispose', () => {
+    disposed = true
+  })
+  if (ctx.loader && ctx.agents) {
+    void ctx.loader
+      .await()
+      .then(() => {
+        if (!disposed) for (const agent of ctx.agents.list()) idle(agent)
+      })
+      .catch((error) => ctx.logger.warn('检查旧协作会话失败：' + safeError(error)))
+  }
+  return {
+    idle,
+    async prepare(agent) {
+      await ensure(agent)
+      if (legacy(agent) && agent.status === 'idle')
+        throw Error('旧会话的协作工具尚未载入，请重启 Harness 后重试')
+    },
+    pending: (agent) => busy.has(agent) || legacy(agent),
+  }
+}
+
 export async function chooseModel(ctx, agent, selection, list, selected) {
   if (!selected(agent)) throw Error('请先选择协作模式')
   const { provider, model, reasoningEffort } = selection
@@ -44,16 +95,19 @@ export async function chooseModel(ctx, agent, selection, list, selected) {
   return target
 }
 
-export function registerModels(ctx, list, selected) {
+export function registerModels(ctx, list, selected, bindings) {
   const service = {
     async list(agent) {
+      bindings.idle(agent)
       return JSON.stringify(selected(agent) ? await list() : null)
     },
     async refresh(agent) {
+      bindings.idle(agent)
       return JSON.stringify(selected(agent) ? await list(true) : null)
     },
     async choose(agent, selection) {
       try {
+        await bindings.prepare(agent)
         return JSON.stringify({
           selected: await chooseModel(ctx, agent, JSON.parse(selection), list, selected),
         })

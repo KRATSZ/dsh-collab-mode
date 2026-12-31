@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { catalog, memberSelection, parseModels, route } from '../neon/catalog.mjs'
+import { catalog, memberOutput, memberSelection, parseModels, route } from '../neon/catalog.mjs'
 import { Commander } from '../neon/commander.mjs'
-import { chooseModel, handoff, installAlias, memberMetadata } from '../neon/models.mjs'
+import { chooseModel, handoff, installAlias, legacyBindings, memberMetadata } from '../neon/models.mjs'
 import { apply } from '../neon/index.mjs'
 
 const rows = [
@@ -222,4 +222,124 @@ test('a live ACP conversation changes model, then effort, and verifies actual va
   ])
   c.call = async () => ({ configOptions: options('old', 'low') })
   await assert.rejects(c.configure(options('old', 'low'), target), /未生效/)
+})
+
+test('hot upgrade rebinds only idle live legacy roots, once, even with concurrent menu opens', async () => {
+  const root = (id, mode, status = 'idle') => ({
+    id,
+    ctx: { mode },
+    status,
+    session: Object.freeze({ recorded: mode }),
+  })
+  const old = root('open', 'collab-neon')
+  const running = root('busy', 'collab-neon', 'running')
+  const child = { ...root('worker', 'collab-neon'), child: true }
+  const standard = root('plain', 'standard')
+  const current = root('new', 'collab')
+  const agents = [old, running, child, standard, current]
+  const changes = []
+  const done = Promise.withResolvers()
+  let stop
+  const registry = {
+    composedPreset: (ctx) => ctx.mode,
+    presetForSession: (session) => session.recorded,
+    async recompose(ctx, mode) {
+      changes.push(ctx)
+      await done.promise
+      ctx.mode = mode
+    },
+  }
+  const ctx = {
+    agentPresets: registry,
+    agents: { list: () => agents, get: (id) => agents.find((a) => a.id === id) },
+    loader: { await: async () => {} },
+    on: (_, dispose) => {
+      stop = dispose
+    },
+    effect: (f) => f(),
+    logger: { warn: assert.fail },
+  }
+  installAlias(ctx)
+  const bindings = legacyBindings(ctx, (a) => !a.child)
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(changes, [old.ctx])
+  assert.ok(bindings.pending(old))
+  const menu = bindings.prepare(old)
+  bindings.idle(old)
+  done.resolve()
+  await menu
+  assert.equal(bindings.pending(old), false)
+  assert.equal(old.ctx.mode, 'collab')
+  assert.equal(old.session.recorded, 'collab-neon')
+  assert.deepEqual(changes, [old.ctx])
+  running.status = 'idle'
+  await bindings.prepare(running)
+  assert.deepEqual(changes, [old.ctx, running.ctx])
+  const stale = root('gone', 'collab-neon')
+  await assert.rejects(bindings.prepare(stale), /未载入/)
+  agents.push(stale)
+  stop()
+  bindings.idle(stale)
+  await Promise.resolve()
+  assert.equal(stale.ctx.mode, 'collab-neon')
+})
+
+test('a racing old API turn cannot issue a tool-less request while its preset is still retained', async () => {
+  const hooks = {}
+  apply({
+    agentPresets: { composedPreset: () => 'collab-neon' },
+    on: (key, listener) => {
+      hooks[key] = listener
+    },
+  })
+  const agent = { ctx: {}, status: 'running', session: { header: {} } }
+  await assert.rejects(hooks['agent/pre-step']({ agent, modelSelection: local }, assert.fail), /未调用 API/)
+})
+
+test('terminal ACP quota notice is caught across every split point, preserving partial text', () => {
+  const notice =
+    '⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h48m18s.\n'
+  for (const text of [notice, '第一项已完成。\n\n' + notice]) {
+    for (let i = 0; i <= text.length; i++) {
+      const out = []
+      const stream = memberOutput((s) => out.push(s))
+      stream.write(text.slice(0, i))
+      stream.write(text.slice(i))
+      assert.match(stream.finish(), /2小时48分18秒.*未自动调用 API/)
+      assert.equal(out.join(''), text.slice(0, -notice.length))
+    }
+  }
+  for (const text of ['普通回复', 'Individual', '提示举例\n' + notice + '还有后文', '⚠️ quota is fine']) {
+    const out = []
+    const stream = memberOutput((s) => out.push(s))
+    for (const c of text) stream.write(c)
+    assert.equal(stream.finish(), undefined)
+    assert.equal(out.join(''), text)
+  }
+})
+
+test('a genuine Google tool rejection remains an error and never duplicates a billed request', async () => {
+  const hooks = {}
+  const agent = { ctx: {}, session: { header: {} } }
+  apply({
+    agentPresets: { composedPreset: () => 'collab' },
+    agents: { get: () => agent },
+    on: (key, listener) => {
+      hooks[key] = listener
+    },
+  })
+  let called = 0
+  const failure = { code: 'PI_AI_ERROR', message: 'Provider stopped with: MALFORMED_FUNCTION_CALL' }
+  const error = { type: 'finish', reason: { kind: 'error', failure } }
+  const next = () => {
+    called++
+    return [error]
+  }
+  const options = { provider: 'google', model: 'gemini-4-neon', sessionId: 'A' }
+  const result = await Array.fromAsync(hooks['llm/stream'](options, next))
+  assert.equal(called, 1)
+  assert.equal(result[0].reason.kind, 'error')
+  assert.match(result[0].reason.failure.message, /工具调用格式无效.*MALFORMED_FUNCTION_CALL/)
+  assert.equal(hooks['llm/stream']({ ...options, purpose: 'title' }, next)[0], error)
+  assert.equal(hooks['llm/stream']({ ...options, provider: 'other' }, next)[0], error)
 })

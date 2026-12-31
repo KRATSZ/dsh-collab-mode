@@ -1,6 +1,6 @@
 {
   "name": "dsh-collab-mode",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "DeepSeek Harness 协作模式。在同一会话切换已配置的 API 与可选的 Antigravity 会员模型，保留 Codex 和 DeepSeek 委派。",
   "license": "MIT",
   "engines": {

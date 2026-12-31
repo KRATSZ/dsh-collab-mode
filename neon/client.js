@@ -72,7 +72,16 @@
           enabled = false,
           disposed = false,
           generation = 0
-        let status = { refresh: () => update('refresh'), loading: true }
+        let lastRead = 0
+        let status = {
+          refresh: () => update('refresh'),
+          // The member stream refreshes the Host cache after a quota warning.
+          // Read it again when the picker opens, including on an existing tab.
+          onOpen: () => {
+            if (!status.loading && Date.now() - lastRead > 1500) void update()
+          },
+          loading: true,
+        }
 
         function sync() {
           const state = store.getSnapshot()
@@ -107,6 +116,7 @@
           try {
             const models = await request(method)
             if (seq !== generation || disposed) return
+            lastRead = Date.now()
             enabled = models != null
             status = { ...status, loading: false }
             group = models?.length
@@ -122,6 +132,7 @@
                 }
               : undefined
             directory.syncInputs()
+            return !!group
           } catch (error) {
             if (!disposed && seq === generation) {
               status = { ...status, loading: false }
@@ -167,13 +178,18 @@
               () => store.getSnapshot(),
             )
             const [loading, setLoading] = React.useState(false)
+            const [refreshed, setRefreshed] = React.useState('')
+            const onOpen = state.collabStatus?.onOpen
+            React.useEffect(() => {
+              onOpen?.()
+            }, [onOpen])
             const models = state.groups.find((g) => g.id === provider)?.models
             if (!state.collabStatus) return null
             const busy = loading || state.collabStatus.loading
             const label = busy
               ? '正在查询会员模型…'
               : models?.length
-                ? '会员剩余 · 点击刷新'
+                ? '会员剩余 · 点击刷新' + refreshed
                 : '会员不可用 · 检查 agy 登录后重试'
             const details = new Map()
             for (const m of models ?? []) {
@@ -202,7 +218,8 @@
                 onClick: async () => {
                   setLoading(true)
                   try {
-                    await state.collabStatus.refresh()
+                    setRefreshed('')
+                    if (await state.collabStatus.refresh()) setRefreshed(' · 已更新')
                   } finally {
                     setLoading(false)
                   }

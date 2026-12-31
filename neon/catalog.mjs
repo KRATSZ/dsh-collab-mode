@@ -116,3 +116,40 @@ export function memberSelection(models, selection) {
   }
   return { provider: route, model: item.id, ...(reasoningEffort && { reasoningEffort }) }
 }
+
+// agy may finish with end_turn after sending a quota error as ordinary
+// text. Hold only a possible terminal notice, even across ACP chunks.
+export function memberOutput(emit) {
+  let tail = ''
+  const prefix = 'Individual quota reached.'
+  const notice =
+    /^(?:⚠\uFE0F?\s*)?Individual quota reached\. Please upgrade your subscription to increase your limits\. Resets in ((?:\d+[dhms])+)[.]?$/i
+  return {
+    write(delta) {
+      tail += delta
+      const start = tail.trimEnd().lastIndexOf('\n') + 1
+      if (start) {
+        emit(tail.slice(0, start))
+        tail = tail.slice(start)
+      }
+      const candidate = tail.trimStart().replace(/^⚠\uFE0F?\s*/, '')
+      if (tail.length > 300 || !(prefix.startsWith(candidate) || candidate.startsWith(prefix))) {
+        emit(tail)
+        tail = ''
+      }
+    },
+    finish() {
+      const match = notice.exec(tail.trim())
+      if (!match) {
+        if (tail) emit(tail)
+        return
+      }
+      const delay = match[1].replace(/[dhms]/g, (unit) => ({ d: '天', h: '小时', m: '分', s: '秒' })[unit])
+      return (
+        '会员额度已用完，预计 ' +
+        delay +
+        '后恢复。请核对已完成的操作，在下方切换其他模型后继续，未自动调用 API'
+      )
+    },
+  }
+}

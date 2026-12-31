@@ -183,7 +183,7 @@ export class Commander {
     const hello = await this.call('initialize', {
       protocolVersion: 1,
       clientCapabilities: {},
-      clientInfo: { name: 'DSH Collab', version: '0.3.0' },
+      clientInfo: { name: 'DSH Collab', version: '0.3.1' },
     })
     if (!hello.agentCapabilities?.mcpCapabilities?.http) throw Error('需要支持 MCP HTTP 的官方 agy')
     const input = { cwd: this.cwd, mcpServers: [this.team.config] }

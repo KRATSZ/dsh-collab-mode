@@ -2,12 +2,26 @@ import { accessFor } from './permissions.mjs'
 import { Commander } from './commander.mjs'
 import { dispatch, safeError } from './team.mjs'
 
-import { catalog, memberSelection, route } from './catalog.mjs'
-import { handoff, installAlias, isCollab, memberMetadata, registerModels } from './models.mjs'
+import { catalog, memberOutput, memberSelection, route } from './catalog.mjs'
+import { handoff, installAlias, isCollab, legacyBindings, memberMetadata, registerModels } from './models.mjs'
+
+// The host executes tools only after an accepted response. Explain a
+// provider rejection without retrying or billing a different model.
+export async function* googleStream(stream) {
+  for await (const chunk of stream) {
+    const failure = chunk.type === 'finish' && chunk.reason.kind === 'error' && chunk.reason.failure
+    if (failure?.code === 'PI_AI_ERROR' && /(?:^|: )MALFORMED_FUNCTION_CALL$/.test(failure.message)) {
+      const message =
+        'Google 返回的工具调用格式无效，这次调用未执行。请核对进度后重发，或换一个模型继续（MALFORMED_FUNCTION_CALL）'
+      yield { ...chunk, reason: { ...chunk.reason, failure: { ...failure, message } } }
+    } else yield chunk
+  }
+}
 
 export const name = 'dsh-collab-mode'
 export const inject = [
   'agentPresets',
+  'loader',
   'typert',
   'agents',
   'workingDirectory',
@@ -31,12 +45,22 @@ export function apply(ctx) {
     )
   }
   installAlias(ctx)
+  const bindings = legacyBindings(ctx, selected)
   ctx.llm?.registerAdapter([route], memberMetadata(list))
   ctx.on('agent/status', ({ agent, status }) => {
-    if (status === 'idle') ready.delete(agent.id)
+    if (status === 'idle') {
+      ready.delete(agent.id)
+      bindings.idle(agent)
+    }
   })
   ctx.on('agent/pre-step', async ({ agent, messages, signal, modelSelection }, next) => {
-    if (modelSelection?.provider !== route || !selected(agent)) return next()
+    if (!selected(agent)) return next()
+    if (modelSelection?.provider !== route) {
+      // The tool snapshot is taken before this hook. Do not send an API
+      // request from an old empty scope if a turn races the hot upgrade.
+      if (bindings.pending(agent)) throw Error('正在恢复旧会话的协作工具，本次未调用 API，请稍后重发')
+      return next()
+    }
     // A worker may also post a relay after its MCP result was delivered.
     if (!messages.some((m) => m.source.kind === 'user')) return { kind: 'enter', messages: [] }
     const previous = agent.session.requestHeader()?.config?.provider
@@ -61,7 +85,16 @@ export function apply(ctx) {
     return decision
   })
   ctx.on('llm/stream', (options, next) => {
-    if (options.provider !== route) return next()
+    if (options.provider !== route) {
+      if (
+        !options.purpose &&
+        options.provider === 'google' &&
+        options.sessionId &&
+        selected(ctx.agents.get(options.sessionId))
+      )
+        return googleStream(next())
+      return next()
+    }
     const ticket = ready.get(options.sessionId)
     if (
       options.purpose ||
@@ -90,6 +123,7 @@ export function apply(ctx) {
         wake?.()
       }
     }
+    const output = memberOutput(send)
     async function run() {
       if (unsupported || !text?.trim()) throw Error('请直接输入文字任务，暂不支持附件')
       const target = memberSelection(await list(), selection)
@@ -106,7 +140,7 @@ export function apply(ctx) {
         )
         live.set(agent, client)
       }
-      await client.ask(text, signal, send, target)
+      await client.ask(text, signal, output.write, target)
     }
     const work = run()
       .catch((e) => {
@@ -117,6 +151,11 @@ export function apply(ctx) {
         }
       })
       .finally(() => {
+        const notice = output.finish()
+        if (notice && !signal.aborted) {
+          failure = notice
+          void list(true)
+        }
         done = true
         wake?.()
       })
@@ -162,5 +201,5 @@ export function apply(ctx) {
     live.clear()
     ready.clear()
   })
-  if (ctx.typert) return registerModels(ctx, list, selected)
+  if (ctx.typert) return registerModels(ctx, list, selected, bindings)
 }
