@@ -115,46 +115,11 @@ test('an extra DeepSeek relay after MCP delivery never starts another command', 
     agentPresets: { composedPreset: () => 'collab-neon' },
   })
   for (const kind of ['agent-message', 'subagent-settled']) {
-    const decision = await hooks['agent/pre-step']({ agent, messages: [{ source: { kind } }] }, () =>
+    const decision = await hooks['agent/pre-step']({ agent, modelSelection: { provider: 'antigravity-acp' }, messages: [{ source: { kind } }] }, () =>
       assert.fail('not user input'),
     )
     assert.deepEqual(decision, { kind: 'enter', messages: [] })
   }
-})
-
-test('the Neon bundle installs alongside collab and can be removed independently', async (t) => {
-  const { execFileSync } = await import('node:child_process')
-  const { mkdtempSync, rmSync, existsSync } = await import('node:fs')
-  const { tmpdir } = await import('node:os')
-  const { join } = await import('node:path')
-  const home = mkdtempSync(join(tmpdir(), 'neon-preset-'))
-  t.after(() => rmSync(home, { recursive: true, force: true }))
-  const root = join(import.meta.dirname, '..')
-  const options = { cwd: root, env: { ...process.env, DSH_HOME: home }, encoding: 'utf8', timeout: 90000 }
-  const dsh = (...args) => execFileSync('dsh', args, options)
-  const dump = () => dsh('--profile', 'web', '--dump-config')
-  const pack = (cwd) => {
-    const args = ['pack', '--json', '--ignore-scripts', '--pack-destination', home]
-    const [pkg] = JSON.parse(execFileSync('npm', args, { ...options, cwd }))
-    return join(home, pkg.filename)
-  }
-  const add = (cwd) =>
-    dsh('plugin', '--profile', 'web', 'add', '-w', pack(cwd), '--offline', '--ignore-scripts')
-  dump()
-  assert.ok(existsSync(join(home, 'profiles/web/package.json')))
-  add(root)
-  const original = dump()
-  assert.match(original, /^    id: collab$/m)
-  add(join(root, 'neon'))
-  const combined = dump()
-  assert.ok(combined.startsWith(original))
-  assert.deepEqual(combined.slice(original.length).match(/^- id: .+$/gm), [
-    '- id: neon-commander',
-    '- id: preset-collab-neon',
-  ])
-  assert.match(combined, /^    name: 协作模式 · Neon 会员版$/m)
-  dsh('plugin', '--profile', 'web', 'remove', '-w', 'dsh-neon-commander')
-  assert.equal(dump(), original)
 })
 
 function permissionsFixture(initial, decision) {

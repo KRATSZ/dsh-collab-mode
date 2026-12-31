@@ -2,17 +2,17 @@
 
 **小事直接做，编程交给 Codex，主助手负责验收。** 主模型由你选。需要追问或 Codex 不可用时，可让 DeepSeek Flash 接手，需配置 DeepSeek 官方 API 密钥。
 
-当前版本 **0.2.0-rc.2**，适配 DSH 0.4。仍在用 DSH 0.3 请保留 [协作模式 0.1.2](https://github.com/KRATSZ/dsh-collab-mode/tree/3a7a3e891d24564f8d34c5221d4d518a1db457a1)。
+当前版本 **0.3.0**，适配 DSH 0.4。仍在用 DSH 0.3 请保留 [协作模式 0.1.2](https://github.com/KRATSZ/dsh-collab-mode/tree/3a7a3e891d24564f8d34c5221d4d518a1db457a1)。
 
-两种协作模式都不额外限制每轮派活总数和执行时长。普通版的修复尝试按实际进展继续。DSH 的并发名额、目标轮数和服务商额度仍生效。
+## 在同一个聊天里换模型
 
-## 可选的 Neon 会员指挥官
+选择 **协作模式**，点输入框下方的模型名，再点 **模型**。可以搜索已配置的 API 和带「会员」标识的 Antigravity 模型。切换只影响当前会话，等当前任务完成或停止后再切。其他会话和全局默认值保持原样。
 
-保留原协作模式，另装 [Neon 插件](neon/README.md)。完全退出并重开 DSH，新建会话，在输入框上方的 Agent 预设中选择 **协作模式 · Neon 会员版**。底部模型栏可能仍显示 DeepSeek 或「请选择模型」，无需切到 Google API。要恢复自选主模型，新建会话选回「协作模式」。
+- **有 Antigravity 会员** 时，先在本机登录官方 `agy`。模型和思考档位按账号加载。菜单内可以查看剩余额度、刷新，悬停可看服务商返回的重置时间。
+- **会员限额** 时，手动选另一个有额度的模型或 API，再重发未完成的请求。不会自动切到收费 API。多个模型可能共用一份额度。
+- **只用 API** 时，无需安装 `agy`。会员线路目前仅支持文字。切入会员时会带上最近几条对话文字，切回 API 时由 Harness 按原有规则传递对话。请留意选定服务商的数据范围和计费。
 
-Neon High 使用本机 Antigravity 登录，Codex 与 DeepSeek Flash 分别使用原有授权和 API。只接收文字任务。可在空目录试用以下指令。
-
-> 让 Codex 在当前目录新建 cost.py，实现 total(base, qty) 并验证 12 乘 3 和 12 乘 0。再让 DeepSeek 只读复核文件里的断言。你负责汇总两份结果，失败就告诉我。
+Codex 和 DeepSeek Flash 仍按各自的授权工作。插件不额外限制每轮派活总数和执行时长。DSH 的并发名额、目标轮数和服务商额度照常生效。[会员使用说明与限制](neon/README.md)
 
 ## 安装方式二选一
 
@@ -39,9 +39,11 @@ dsh --profile collab-astra63
 
 桌面版先启动一次再完全退出，使用桌面应用提供的 `dsh` 命令。Web 版将下方的 `desktop` 换成 `web`。
 
+以前装过独立会员插件 `dsh-neon-commander` 的用户，先运行 `dsh plugin --profile desktop remove -w dsh-neon-commander`。保留原会话文件和 `neon-commander` 会话映射。旧聊天顶部可能仍显示原编号 `collab-neon`，可以直接在其中切换模型。
+
 ```sh
 npm pack
-dsh plugin --profile desktop add -w ./dsh-collab-mode-0.2.0-rc.2.tgz
+dsh plugin --profile desktop add -w ./dsh-collab-mode-0.3.0.tgz
 ```
 
 重启 DSH，新建会话，选择「协作模式」。要用 Codex，请在插件页启用官方「Codex 子智能体」。旧版 `codex-native` 设置不会自动迁移。
@@ -54,4 +56,4 @@ dsh plugin --profile desktop add -w ./dsh-collab-mode-0.2.0-rc.2.tgz
 
 看到 `subagent_codex` 完成通知后，打开 `result.txt` 确认内容。等待超时时先查进度，避免重复派活。
 
-卸载普通版用 `dsh plugin --profile desktop remove -w dsh-collab-mode`，官方 Codex 插件会保留。[设计与测试](docs/WHY.md)
+卸载用 `dsh plugin --profile desktop remove -w dsh-collab-mode`，官方 Codex 插件会保留。[设计与测试](docs/WHY.md)

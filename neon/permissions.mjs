@@ -31,7 +31,7 @@ export function accessFor(ctx, agent) {
       return ctx.approval.request({
         agent,
         signal,
-        toolName: 'Neon · ' + label,
+        toolName: '会员助手 · ' + label,
         reason: [tool.title, details.slice(0, 1600), details.length > 1600 ? '（参数已截断）' : '']
           .filter(Boolean)
           .join('\n'),

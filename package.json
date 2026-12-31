@@ -1,7 +1,7 @@
 {
   "name": "dsh-collab-mode",
-  "version": "0.2.0-rc.2",
-  "description": "DeepSeek Harness 协作模式。主模型自选，编程优先委派给可选的官方 Codex，DeepSeek 可接手。",
+  "version": "0.3.0",
+  "description": "DeepSeek Harness 协作模式。在同一会话切换已配置的 API 与可选的 Antigravity 会员模型，保留 Codex 和 DeepSeek 委派。",
   "license": "MIT",
   "engines": {
     "dsh": ">=0.4.0-rc.1 <0.5.0-0"
@@ -9,11 +9,25 @@
   "files": [
     "cordis.patch.yml",
     "README.md",
-    "docs/WHY.md"
+    "docs/WHY.md",
+    "neon/*.mjs",
+    "neon/client.js",
+    "neon/README.md"
   ],
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-gateway",
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-model-selection",
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
     }
   },
   "keywords": [
@@ -26,6 +40,13 @@
     "collab"
   ],
   "scripts": {
-    "test": "node --test test/collab.test.mjs test/neon.test.mjs"
+    "test": "node --test test/*.test.mjs"
+  },
+  "main": "./neon/index.mjs",
+  "exports": {
+    ".": "./neon/index.mjs",
+    "./client": "./neon/client.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
   }
 }

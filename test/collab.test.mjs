@@ -24,13 +24,15 @@ test('install the packed preset in a clean DSH 0.4 Web profile and restore it', 
     process.env.npm_execpath, 'pack', '--json', '--ignore-scripts', '--pack-destination', temp,
   ], options))
   assert.deepEqual(pack.files.map(f => f.path).sort(), [
-    'LICENSE', 'README.md', 'cordis.patch.yml', 'docs/WHY.md', 'package.json',
+    'LICENSE', 'README.md', 'cordis.patch.yml', 'docs/WHY.md', 'neon/README.md',
+    'neon/catalog.mjs', 'neon/client.js', 'neon/commander.mjs', 'neon/index.mjs',
+    'neon/models.mjs', 'neon/permissions.mjs', 'neon/team.mjs', 'package.json',
   ])
   dsh('plugin', '--profile', 'web', 'add', '-w', join(temp, pack.filename), '--offline', '--ignore-scripts')
   const after = dump()
   assert.ok(after.startsWith(before), 'installation changed another preset')
   const added = after.slice(before.length)
-  assert.deepEqual(added.match(/^- id: .+$/gm), ['- id: preset-collab'])
+  assert.deepEqual(added.match(/^- id: .+$/gm), ['- id: collab-models', '- id: preset-collab'])
   assert.match(added, /^    id: collab$/m)
   assert.match(added, /有进展或有可验证的新办法就继续/)
   assert.doesNotMatch(added, /连续两轮|defaultMaxGoalRounds:|maxActiveSubagents:/)
